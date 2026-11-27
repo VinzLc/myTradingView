@@ -3,26 +3,53 @@ import TradingCore
 
 struct WatchlistView: View {
     @Environment(AppModel.self) private var app
+    @State private var renamingSection: WatchlistSection?
+    @State private var sectionTitle = ""
 
     var body: some View {
         @Bindable var app = app
+        let watchlist = app.watchlist
         List(selection: $app.selection) {
-            ForEach(app.watchlist.items) { instrument in
-                WatchlistRow(instrument: instrument, quote: app.watchlist.quotes[instrument.id])
-                    .tag(instrument.id)
+            ForEach(watchlist.visibleEntries) { entry in
+                switch entry {
+                case .section(let section):
+                    WatchlistSectionRow(section: section, isCollapsed: watchlist.collapsedSections.contains(section.id)) {
+                        withAnimation(.snappy) { watchlist.toggleCollapsed(section.id) }
+                    }
                     .contextMenu {
-                        Button("Ouvrir le graphique", systemImage: "chart.xyaxis.line") { app.open(instrument) }
-                        Button("Retirer de la watchlist", systemImage: "star.slash", role: .destructive) {
-                            app.watchlist.remove(instrument)
+                        Button("Renommer…", systemImage: "pencil") { beginRenaming(section) }
+                        Button("Supprimer la section", systemImage: "trash", role: .destructive) {
+                            watchlist.removeSection(section.id)
                         }
                     }
+                case .instrument(let instrument):
+                    WatchlistRow(instrument: instrument, quote: watchlist.quotes[instrument.id])
+                        .tag(instrument.id)
+                        .contextMenu {
+                            Button("Ouvrir le graphique", systemImage: "chart.xyaxis.line") { app.open(instrument) }
+                            Button("Retirer de la watchlist", systemImage: "star.slash", role: .destructive) {
+                                watchlist.remove(instrument)
+                            }
+                        }
+                }
             }
-            .onDelete { app.watchlist.remove(atOffsets: $0) }
-            .onMove { app.watchlist.move(fromOffsets: $0, toOffset: $1) }
+            .onDelete { watchlist.remove(atVisibleOffsets: $0) }
+            .onMove { watchlist.move(fromVisibleOffsets: $0, toVisibleOffset: $1) }
         }
         .navigationTitle("Watchlist")
+        .alert("Nom de la section", isPresented: Binding(
+            get: { renamingSection != nil },
+            set: { if !$0 { renamingSection = nil } }
+        )) {
+            TextField("Nom", text: $sectionTitle)
+            Button("Annuler", role: .cancel) { renamingSection = nil }
+            Button("OK") {
+                if let section = renamingSection { watchlist.renameSection(section.id, to: sectionTitle) }
+                renamingSection = nil
+            }
+        }
         .overlay {
-            if app.watchlist.items.isEmpty {
+            if watchlist.entries.isEmpty {
                 ContentUnavailableView {
                     Label("Watchlist vide", systemImage: "star")
                 } description: {
@@ -34,12 +61,15 @@ struct WatchlistView: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    app.isSearchPresented = true
+                Menu {
+                    Button("Ajouter un symbole", systemImage: "magnifyingglass") { app.isSearchPresented = true }
+                    Button("Nouvelle section", systemImage: "rectangle.stack.badge.plus") {
+                        beginRenaming(watchlist.addSection())
+                    }
                 } label: {
-                    Label("Ajouter un symbole", systemImage: "plus")
+                    Label("Ajouter", systemImage: "plus")
                 }
-                .help("Ajouter un symbole (⌘K)")
+                .help("Ajouter un symbole ou une section")
             }
             #if os(iOS)
             ToolbarItem(placement: .topBarLeading) {
@@ -51,6 +81,38 @@ struct WatchlistView: View {
             }
             #endif
         }
+    }
+
+    private func beginRenaming(_ section: WatchlistSection) {
+        sectionTitle = section.title
+        renamingSection = section
+    }
+}
+
+/// Collapsible section header, styled like TradingView's.
+struct WatchlistSectionRow: View {
+    let section: WatchlistSection
+    let isCollapsed: Bool
+    let onToggle: () -> Void
+
+    var body: some View {
+        Button(action: onToggle) {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.bold))
+                    .rotationEffect(.degrees(isCollapsed ? -90 : 0))
+                    .frame(width: 14)
+                Text(section.title.uppercased())
+                    .font(.caption.weight(.semibold))
+                    .tracking(0.8)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.top, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

@@ -8,6 +8,9 @@ struct ChartScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.isCompactLayout) private var isCompact
     @Environment(\.colorScheme) private var colorScheme
+    #if os(iOS)
+    @Environment(\.verticalBarEdge) private var verticalBarEdge
+    #endif
 
     var body: some View {
         let chart = app.chart
@@ -30,6 +33,15 @@ struct ChartScreen: View {
         .navigationTitle(chart.instrument?.displaySymbol ?? "Graphique")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        // Narrow screens (iPhone, folded iPhone Duo): the chart takes the whole screen.
+        // The navigation bar is hidden — on the Duo's outer screen iOS would otherwise put
+        // its buttons, with the clock, in a vertical bar along the right edge — and the
+        // bottom toolbar and the legend's symbol take over its role. (The status bar is
+        // hidden by RootView: only the root view controller can hide it.)
+        .toolbar(isCompact ? .hidden : .automatic, for: .navigationBar)
+        .persistentSystemOverlays(isCompact ? .hidden : .automatic)
+        // With nothing left in it, the vertical bar's reserved column goes to the chart.
+        .ignoresSafeArea(.container, edges: isCompact ? verticalBarEdge.edges : [])
         #endif
         .toolbar {
             #if os(iOS)
@@ -69,7 +81,23 @@ struct ChartToolbar: View {
         @Bindable var chart = app.chart
         @Bindable var liquidity = app.chart.liquidity
         HStack(spacing: 6) {
-            // On iOS the navigation bar title ("BTCUSDT ⌄") already opens the search.
+            #if os(iOS)
+            // Full-screen chart on narrow screens: the way back to the watchlist.
+            if compact {
+                Button {
+                    app.showWatchlist()
+                } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.system(size: 15, weight: .medium))
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Watchlist")
+                separator
+            }
+            #endif
+            // On iOS the symbol (navigation bar title, or the legend in full screen) opens the search.
             #if os(macOS)
             Button {
                 app.isSearchPresented = true

@@ -28,6 +28,10 @@ struct RootView: View {
             ChartScreen()
         }
         .environment(\.isCompactLayout, isCompact)
+        #if os(iOS)
+        // Full-screen chart on narrow screens (see ChartScreen).
+        .statusBarHidden(isCompact && app.compactColumn == .detail)
+        #endif
         .sheet(isPresented: $app.isSearchPresented) {
             SymbolSearchView()
                 .environment(app)

@@ -51,25 +51,26 @@ struct ChartLegendView: View {
         if let instrument = model.instrument {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(instrument.displaySymbol)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(theme.text)
-                    Text("\(model.timeframe.label) · \(instrument.exchange ?? instrument.source.displayName)")
-                        .font(.system(size: 12))
-                        .foregroundStyle(theme.secondaryText)
-                    if model.phase == .ready {
-                        Circle()
-                            .fill(instrument.source.isRealtime ? theme.up : Color.orange)
-                            .frame(width: 6, height: 6)
-                            .help(instrument.source.isRealtime ? "Temps réel" : "Actualisé périodiquement")
+                    SymbolMenu(instrument: instrument, theme: theme)
+                    Group {
+                        Text("\(model.timeframe.label) · \(instrument.exchange ?? instrument.source.displayName)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(theme.secondaryText)
+                        if model.phase == .ready {
+                            Circle()
+                                .fill(instrument.source.isRealtime ? theme.up : Color.orange)
+                                .frame(width: 6, height: 6)
+                                .help(instrument.source.isRealtime ? "Temps réel" : "Actualisé périodiquement")
+                        }
                     }
+                    .allowsHitTesting(false)
                 }
                 .lineLimit(1)
                 if let index, let candle = model.rawCandle(at: index) {
                     ohlc(candle, previousClose: model.rawCandle(at: index - 1)?.close)
+                        .allowsHitTesting(false)
                 }
             }
-            .allowsHitTesting(false)
         }
     }
 
@@ -105,6 +106,46 @@ struct ChartLegendView: View {
             Text(label).foregroundStyle(theme.secondaryText)
             Text(value).foregroundStyle(color)
         }
+    }
+}
+
+/// The symbol at the top of the legend: tap / click to change it (search), long press
+/// or hold for the watchlist. It stands in for the navigation bar when that is hidden
+/// (full-screen chart on narrow screens).
+private struct SymbolMenu: View {
+    let instrument: Instrument
+    let theme: ChartTheme
+
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let inWatchlist = app.watchlist.contains(instrument)
+        Menu {
+            Button("Changer de symbole", systemImage: "magnifyingglass") {
+                app.isSearchPresented = true
+            }
+            Button(inWatchlist ? "Retirer de la watchlist" : "Ajouter à la watchlist",
+                   systemImage: inWatchlist ? "star.slash" : "star") {
+                app.watchlist.toggle(instrument)
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Text(instrument.displaySymbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(theme.text)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(theme.secondaryText)
+            }
+            .contentShape(Rectangle())
+        } primaryAction: {
+            app.isSearchPresented = true
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Changer de symbole (⌘K)")
     }
 }
 

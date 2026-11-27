@@ -52,7 +52,7 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 
 **Interface adaptative**
 - Mac, iPad, iPhone Duo déplié : watchlist en barre latérale + graphique
-- iPhone, iPhone Duo plié : graphique plein écran, barre d'outils **en bas** (à portée de pouce), watchlist derrière « retour »
+- iPhone, iPhone Duo plié : graphique **plein écran**, barre d'outils **en bas** (à portée de pouce). La barre d'état et la barre de navigation sont masquées : sur l'écran extérieur du Duo, iOS 27 les range sinon dans une colonne verticale à droite, que le graphique récupère. Le bouton ☰ de la barre d'outils ramène à la watchlist ; toucher le symbole en haut de la légende permet d'en changer, un appui long l'ajoute à la watchlist (ou l'en retire)
 - Plier / déplier bascule d'une disposition à l'autre sans perdre l'état ; 120 Hz ProMotion activé
 
 **Gestes**

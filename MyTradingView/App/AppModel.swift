@@ -144,6 +144,13 @@ final class AppModel {
         compactColumn = .detail
     }
 
+    /// Back to the watchlist from the full-screen chart (narrow screens). Clears the
+    /// selection like the system back button does, so that the same row opens again.
+    func showWatchlist() {
+        selection = nil
+        compactColumn = .sidebar
+    }
+
     func editIndicator(_ id: UUID) {
         indicatorToEdit = id
         isIndicatorsPresented = true

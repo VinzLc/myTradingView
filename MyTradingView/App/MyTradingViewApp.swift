@@ -43,6 +43,18 @@ struct ChartCommands: Commands {
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
             }
             Divider()
+            Button("Ligne de tendance") { app.chart.activeTool = .trendLine }
+                .keyboardShortcut("t", modifiers: .option)
+            Button("Niveau horizontal") { app.chart.activeTool = .horizontalLine }
+                .keyboardShortcut("h", modifiers: .option)
+            Button("Retracement de Fibonacci") { app.chart.activeTool = .fibonacci }
+                .keyboardShortcut("f", modifiers: .option)
+            Button("Supprimer le dessin sélectionné") {
+                if let id = app.chart.selectedDrawingID { app.chart.removeDrawing(id) }
+            }
+            .keyboardShortcut(.delete, modifiers: .command)
+            .disabled(app.chart.selectedDrawingID == nil)
+            Divider()
             Button("Revenir aux dernières bougies") { app.chart.resetView() }
                 .keyboardShortcut("r", modifiers: [.command, .option])
             Button("Recharger") { app.chart.reload() }

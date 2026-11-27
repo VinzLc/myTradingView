@@ -122,6 +122,35 @@ struct ChartToolbar: View {
             .fixedSize()
             .help("Type de graphique")
 
+            Menu {
+                ForEach(DrawingKind.allCases) { kind in
+                    Button {
+                        chart.activeTool = kind
+                    } label: {
+                        Label(kind.title, systemImage: kind.systemImage)
+                    }
+                }
+                Divider()
+                Toggle("Aimant (s'accroche aux OHLC)", isOn: $chart.magnetEnabled)
+                if !chart.drawings.isEmpty {
+                    Divider()
+                    Button("Supprimer tous les dessins", systemImage: "trash", role: .destructive) {
+                        chart.removeAllDrawings()
+                    }
+                }
+            } label: {
+                Image(systemName: chart.activeTool?.systemImage ?? "pencil.and.outline")
+                    .font(.system(size: 14))
+                    .foregroundStyle(chart.activeTool == nil ? Color.primary : Color.accentColor)
+                    .frame(width: 32, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Outils de dessin")
+
             Button {
                 app.isIndicatorsPresented = true
             } label: {

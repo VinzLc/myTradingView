@@ -1,9 +1,10 @@
 import SwiftUI
 import TradingCore
 
-/// Interactive price chart: Canvas rendering + legends + gestures.
+/// Interactive price chart: Canvas rendering + legends + gestures + drawing controls.
 struct ChartView: View {
     let model: ChartModel
+    var onCreateAlert: ((Double) -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
@@ -22,15 +23,23 @@ struct ChartView: View {
                 }
                 ChartLegendView(model: model, layout: layout, theme: theme)
                 statusOverlay(layout: layout, theme: theme)
+                drawingOverlay(layout: layout)
             }
             .contentShape(Rectangle())
-            .gesture(dragGesture)
+            .gesture(dragGesture(layout: layout))
             .simultaneousGesture(magnifyGesture)
-            .simultaneousGesture(TapGesture(count: 2).onEnded { model.resetView() })
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                if model.activeTool == nil { model.resetView() }
+            })
             .onContinuousHover { phase in
                 switch phase {
-                case .active(let location): model.crosshair = location
-                case .ended: model.crosshair = nil
+                case .active(let location):
+                    model.crosshair = location
+                    if model.isAwaitingSecondPoint {
+                        model.updateDraftEnd(to: location, layout: layout)
+                    }
+                case .ended:
+                    model.crosshair = nil
                 }
             }
             #if os(macOS)
@@ -42,11 +51,12 @@ struct ChartView: View {
             .onChange(of: proxy.size) { _, size in model.viewSize = size }
         }
         .sensoryFeedback(.selection, trigger: model.crosshairActivations)
+        .sensoryFeedback(.impact(weight: .light), trigger: model.drawings.count)
     }
 
-    private var dragGesture: some Gesture {
+    private func dragGesture(layout: ChartLayout) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .local)
-            .onChanged { interaction.dragChanged($0, model: model) }
+            .onChanged { interaction.dragChanged($0, model: model, layout: layout) }
             .onEnded { interaction.dragEnded($0, model: model) }
     }
 
@@ -54,6 +64,23 @@ struct ChartView: View {
         MagnifyGesture(minimumScaleDelta: 0.01)
             .onChanged { interaction.magnifyChanged($0, model: model) }
             .onEnded { _ in interaction.magnifyEnded() }
+    }
+
+    @ViewBuilder
+    private func drawingOverlay(layout: ChartLayout) -> some View {
+        // Centered on the whole chart (the bar is ~320 pt wide, as wide as an iPhone's plot area),
+        // above the "back to latest" button that sits in the bottom-right corner.
+        let anchor = CGPoint(x: layout.size.width / 2, y: max(layout.main.maxY - 80, 60))
+        if let tool = model.activeTool {
+            DrawingHintBanner(model: model, tool: tool)
+                .frame(maxWidth: max(0, layout.size.width - 24))
+                .fixedSize(horizontal: false, vertical: true)
+                .position(anchor)
+        } else if let drawing = model.selectedDrawing {
+            DrawingSelectionBar(model: model, drawing: drawing, onCreateAlert: onCreateAlert)
+                .fixedSize()
+                .position(anchor)
+        }
     }
 
     @ViewBuilder

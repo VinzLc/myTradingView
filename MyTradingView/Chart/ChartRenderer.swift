@@ -22,6 +22,12 @@ struct ChartRenderInput {
     var theme: ChartTheme
     var displayScale: CGFloat
     var compact: Bool
+    /// Main pane coordinate system (price scale + time mapping).
+    var geometry: ChartGeometry
+    var drawings: [Drawing]
+    /// Drawing being created.
+    var draft: Drawing?
+    var selectedDrawingID: UUID?
 }
 
 struct RenderedIndicator {
@@ -109,7 +115,7 @@ struct ChartRenderer {
             return
         }
         let panes = Array(zip(input.panes, layout.panes))
-        let mainScale = priceScale(for: range)
+        let mainScale = input.geometry.priceScale
         let paneScales = panes.map { paneScale($0.0, rect: $0.1, range: range) }
         let mainTicks = ticks(low: mainScale.value(atY: layout.main.maxY), high: mainScale.value(atY: layout.main.minY),
                               height: layout.main.height, minDecimals: input.priceFormat.decimals)
@@ -127,6 +133,7 @@ struct ChartRenderer {
         drawSeries(&main, range: range, scale: mainScale)
         drawOverlayLines(&main, range: range, scale: mainScale)
         drawLastPriceLine(&main, scale: mainScale)
+        drawDrawings(&main)
 
         for i in panes.indices {
             var pane = context
@@ -156,37 +163,6 @@ struct ChartRenderer {
     }
 
     // MARK: Scales
-
-    private func priceScale(for range: ClosedRange<Int>) -> ValueScale {
-        var low = Double.infinity
-        var high = -Double.infinity
-        let closesOnly = input.style == .line || input.style == .area
-        for i in range {
-            let c = candles[i]
-            low = min(low, closesOnly ? c.close : c.low)
-            high = max(high, closesOnly ? c.close : c.high)
-        }
-        for overlay in input.overlays {
-            for line in overlay.result.lines {
-                for i in range where i < line.values.count {
-                    let v = line.values[i]
-                    if v.isFinite {
-                        low = min(low, v)
-                        high = max(high, v)
-                    }
-                }
-            }
-        }
-        (low, high) = Self.padded(low, high)
-        let rect = layout.main
-        return ValueScale(
-            rect: rect,
-            minValue: low,
-            maxValue: high,
-            topInset: max(30, rect.height * 0.1),
-            bottomInset: rect.height * (input.showVolume ? 0.2 : 0.06)
-        )
-    }
 
     private func paneScale(_ indicator: RenderedIndicator, rect: CGRect, range: ClosedRange<Int>) -> ValueScale {
         let result = indicator.result
@@ -468,6 +444,90 @@ struct ChartRenderer {
         context.fill(paths[3], with: .color(theme.down.opacity(0.45)))
     }
 
+    // MARK: Drawings
+
+    private func drawDrawings(_ context: inout GraphicsContext) {
+        for drawing in input.drawings {
+            draw(drawing, in: &context, selected: drawing.id == input.selectedDrawingID)
+        }
+        if let draft = input.draft {
+            draw(draft, in: &context, selected: true)
+        }
+    }
+
+    private func draw(_ drawing: Drawing, in context: inout GraphicsContext, selected: Bool) {
+        let geo = input.geometry
+        let color = Color(hex: drawing.colorHex)
+        let width: CGFloat = selected ? 2 : 1.5
+        switch drawing.kind {
+        case .horizontalLine:
+            guard let anchor = drawing.points.first else { return }
+            let y = crisp(geo.y(forPrice: anchor.price))
+            var path = Path()
+            path.move(to: CGPoint(x: 0, y: y))
+            path.addLine(to: CGPoint(x: layout.plotWidth, y: y))
+            context.stroke(path, with: .color(color), lineWidth: width)
+        case .trendLine:
+            guard let (a, b) = DrawingShapes.trendSegment(drawing, geometry: geo) else { return }
+            var path = Path()
+            path.move(to: a)
+            path.addLine(to: b)
+            context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round))
+        case .fibonacci:
+            drawFibonacci(drawing, in: &context, color: color)
+        }
+        if selected {
+            for point in DrawingShapes.handles(drawing, geometry: geo) {
+                drawHandle(at: point, color: color, in: &context)
+            }
+        }
+    }
+
+    private func drawFibonacci(_ drawing: Drawing, in context: inout GraphicsContext, color: Color) {
+        let geo = input.geometry
+        guard let span = DrawingShapes.fibonacciSpan(drawing, geometry: geo) else { return }
+        let first = drawing.points[0].price
+        let second = drawing.points[1].price
+        var previousY: CGFloat?
+        for (i, level) in Fibonacci.levels.enumerated() {
+            let price = Fibonacci.price(at: level, from: first, to: second)
+            let y = geo.y(forPrice: price)
+            let levelColor = Color(hex: Fibonacci.levelColorHexes[i])
+            if let previousY {
+                let band = CGRect(x: span.lowerBound, y: min(previousY, y),
+                                  width: span.upperBound - span.lowerBound, height: abs(y - previousY))
+                context.fill(Path(band), with: .color(levelColor.opacity(0.08)))
+            }
+            var line = Path()
+            line.move(to: CGPoint(x: span.lowerBound, y: crisp(y)))
+            line.addLine(to: CGPoint(x: span.upperBound, y: crisp(y)))
+            context.stroke(line, with: .color(levelColor), lineWidth: 1)
+            context.draw(
+                Text("\(String(format: "%g", level)) (\(input.priceFormat.string(price)))")
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundStyle(levelColor),
+                at: CGPoint(x: span.lowerBound + 4, y: y - 2),
+                anchor: .bottomLeading
+            )
+            previousY = y
+        }
+        var diagonal = Path()
+        diagonal.move(to: geo.point(drawing.points[0]))
+        diagonal.addLine(to: geo.point(drawing.points[1]))
+        context.stroke(diagonal, with: .color(color.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+    }
+
+    private func drawHandle(at point: CGPoint, color: Color, in context: inout GraphicsContext) {
+        #if os(iOS)
+        let radius: CGFloat = 6
+        #else
+        let radius: CGFloat = 4.5
+        #endif
+        let circle = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+        context.fill(circle, with: .color(theme.background))
+        context.stroke(circle, with: .color(color), lineWidth: 1.5)
+    }
+
     // MARK: Axes
 
     private func drawPriceAxis(_ context: inout GraphicsContext, mainScale: ValueScale, mainTicks: TickSet,
@@ -488,6 +548,14 @@ struct ChartRenderer {
             let y = mainScale.y(value)
             guard y > layout.main.minY, y < layout.main.maxY else { continue }
             tag(&context, input.priceFormat.string(value), y: y, background: Color(hex: line.colorHex), foreground: .white)
+        }
+
+        // Horizontal levels drawn by the user.
+        for drawing in input.drawings + [input.draft].compactMap({ $0 }) where drawing.kind == .horizontalLine {
+            guard let anchor = drawing.points.first else { continue }
+            let y = mainScale.y(anchor.price)
+            guard y > layout.main.minY, y < layout.main.maxY else { continue }
+            tag(&context, input.priceFormat.string(anchor.price), y: y, background: Color(hex: drawing.colorHex), foreground: .white)
         }
 
         for i in panes.indices {

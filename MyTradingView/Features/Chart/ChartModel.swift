@@ -36,6 +36,7 @@ final class ChartModel {
         static let volume = "chart.showVolume"
         static let indicators = "chart.indicators.v1"
         static let timeZone = "chart.timeZoneMode"
+        static let magnet = "chart.magnet"
     }
 
     static let palette = ["#2962FF", "#FF9800", "#E91E63", "#00BCD4", "#9C27B0", "#4CAF50", "#FFC107", "#795548"]
@@ -107,6 +108,29 @@ final class ChartModel {
         }
     }
 
+    // MARK: Drawings (see ChartModel+Drawings.swift)
+
+    var drawings: [Drawing] = []
+    /// Tool waiting for the user to place a drawing (nil = normal cursor).
+    var activeTool: DrawingKind? {
+        didSet {
+            guard activeTool != oldValue else { return }
+            draft = nil
+            isAwaitingSecondPoint = false
+            if activeTool != nil { selectedDrawingID = nil }
+        }
+    }
+    var selectedDrawingID: UUID?
+    /// Drawing being created.
+    var draft: Drawing?
+    /// Two-point drawing whose first point was placed by a tap / click.
+    var isAwaitingSecondPoint = false
+    var magnetEnabled: Bool {
+        didSet { UserDefaults.standard.set(magnetEnabled, forKey: Keys.magnet) }
+    }
+    @ObservationIgnored private(set) var candleTimes: [TimeInterval] = []
+    let drawingStore = DrawingStore()
+
     // MARK: Private
 
     @ObservationIgnored private let providers: ProviderRegistry
@@ -129,6 +153,10 @@ final class ChartModel {
         showVolume = defaults.object(forKey: Keys.volume) as? Bool ?? true
         timeZoneMode = TimeZoneMode(rawValue: defaults.string(forKey: Keys.timeZone) ?? "") ?? .local
         indicators = Persistence.load([IndicatorConfig].self, forKey: Keys.indicators) ?? Self.defaultIndicators
+        magnetEnabled = defaults.object(forKey: Keys.magnet) as? Bool ?? true
+        if let instrument {
+            drawings = drawingStore.drawings(for: instrument.id)
+        }
     }
 
     // MARK: Derived state
@@ -176,13 +204,14 @@ final class ChartModel {
             self.results[config.id].map { RenderedIndicator(config: config, result: $0) }
         }
         let last = rawCandles.last
+        let overlays = indicators.filter { $0.kind.isOverlay && $0.isVisible }.compactMap(rendered)
         return ChartRenderInput(
             candles: candles,
             weights: weights,
             style: style,
             viewport: viewport,
             layout: layout,
-            overlays: indicators.filter { $0.kind.isOverlay && $0.isVisible }.compactMap(rendered),
+            overlays: overlays,
             panes: visiblePaneIndicators.compactMap(rendered),
             showVolume: showVolume,
             priceFormat: priceFormat,
@@ -193,7 +222,11 @@ final class ChartModel {
             crosshair: crosshair,
             theme: theme,
             displayScale: displayScale,
-            compact: compact
+            compact: compact,
+            geometry: makeGeometry(layout: layout, overlays: overlays),
+            drawings: drawings,
+            draft: draft,
+            selectedDrawingID: selectedDrawingID
         )
     }
 
@@ -201,6 +234,11 @@ final class ChartModel {
 
     func show(_ instrument: Instrument) {
         if instrument == self.instrument, phase != .idle, !isFailed { return }
+        if instrument != self.instrument {
+            cancelDrawing()
+            selectedDrawingID = nil
+            drawings = drawingStore.drawings(for: instrument.id)
+        }
         self.instrument = instrument
         Persistence.save(instrument, forKey: Keys.instrument)
         load()
@@ -221,6 +259,7 @@ final class ChartModel {
         let generation = self.generation
         rawCandles = []
         candles = []
+        candleTimes = []
         weights = []
         results = [:]
         crosshair = nil
@@ -336,8 +375,11 @@ final class ChartModel {
 
     private func rebuild(timesChanged: Bool) {
         candles = style == .heikinAshi ? CandleProcessing.heikinAshi(rawCandles) : rawCandles
+        if timesChanged || candleTimes.count != candles.count {
+            candleTimes = candles.map(\.time)
+        }
         if timesChanged || weights.count != candles.count {
-            weights = TimeMarks.weights(for: candles.map(\.time), timeZone: dates.timeZone)
+            weights = TimeMarks.weights(for: candleTimes, timeZone: dates.timeZone)
         }
         recomputeIndicators()
         updatePriceAxisWidth()
@@ -366,7 +408,7 @@ final class ChartModel {
         guard zone.identifier != dates.timeZone.identifier else { return }
         dates = ChartDateFormatter(timeZone: zone)
         if rebuildWeights {
-            weights = TimeMarks.weights(for: candles.map(\.time), timeZone: zone)
+            weights = TimeMarks.weights(for: candleTimes, timeZone: zone)
         }
     }
 

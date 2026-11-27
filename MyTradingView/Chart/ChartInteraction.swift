@@ -1,4 +1,5 @@
 import SwiftUI
+import TradingCore
 #if os(macOS)
 import AppKit
 #endif
@@ -10,13 +11,21 @@ import AppKit
 /// - iPhone / iPad: long-press shows the crosshair, which then follows the finger;
 ///   it stays visible after lifting and the next touch dismisses it.
 /// - Mac: the crosshair follows the pointer; scroll wheel zooms, trackpad scroll pans.
+/// - Drawings: with a tool selected, drag from one point to the other (or tap / click
+///   both points). Drag a selected drawing's line to move it, or a handle to reshape it.
+///   On touch screens a drawing must be selected (tap) before it can be dragged.
 @MainActor
 final class ChartInteraction {
-    private enum Mode {
+    private enum Mode: Equatable {
         case idle, pending, panning, crosshair, pinching, afterPinch
+        case drawing
+        case movingDrawing(id: UUID, original: [ChartPoint], start: CGPoint)
+        case movingHandle(id: UUID, index: Int)
     }
 
     private var mode: Mode = .idle
+    private var tapCandidate: UUID?
+    private var draftStartedThisGesture = false
     private var isDragging = false
     private var lastTranslation: CGFloat = 0
     private var lastLocation: CGPoint = .zero
@@ -29,14 +38,16 @@ final class ChartInteraction {
 
     // MARK: Drag
 
-    func dragChanged(_ value: DragGesture.Value, model: ChartModel) {
+    func dragChanged(_ value: DragGesture.Value, model: ChartModel, layout: ChartLayout) {
         lastLocation = value.location
         isDragging = true
         switch mode {
         case .idle:
             stopInertia()
-            mode = .pending
             lastTranslation = 0
+            tapCandidate = nil
+            if beginDrawingInteraction(at: value.startLocation, model: model, layout: layout) { return }
+            mode = .pending
             #if os(iOS)
             model.crosshair = nil
             scheduleLongPress(model: model)
@@ -45,6 +56,7 @@ final class ChartInteraction {
         case .pending:
             if hypot(value.translation.width, value.translation.height) > 6 {
                 longPressTask?.cancel()
+                tapCandidate = nil
                 mode = .panning
                 model.pan(by: value.translation.width)
                 lastTranslation = value.translation.width
@@ -59,22 +71,89 @@ final class ChartInteraction {
         case .afterPinch:
             lastTranslation = value.translation.width
             mode = .panning
+        case .drawing:
+            model.updateDraftEnd(to: value.location, layout: layout)
+        case .movingDrawing(let id, let original, let start):
+            model.translateDrawing(id, original: original, from: start, to: value.location, layout: layout)
+        case .movingHandle(let id, let index):
+            model.moveHandle(id, index: index, to: value.location, layout: layout)
         }
     }
 
     func dragEnded(_ value: DragGesture.Value, model: ChartModel) {
         longPressTask?.cancel()
         isDragging = false
-        if mode == .panning {
+        switch mode {
+        case .panning:
             startInertia(velocity: value.velocity.width, model: model)
+        case .pending:
+            // A tap: selects the drawing under the finger, or clears the selection.
+            model.selectedDrawingID = tapCandidate
+        case .drawing:
+            finishDrawing(value, model: model)
+        case .movingDrawing, .movingHandle:
+            model.persistDrawings()
+        default:
+            break
         }
+        tapCandidate = nil
         mode = .idle
+    }
+
+    /// Touch-down when drawings are involved. Returns true when the touch is consumed.
+    private func beginDrawingInteraction(at location: CGPoint, model: ChartModel, layout: ChartLayout) -> Bool {
+        if model.activeTool != nil {
+            guard layout.main.contains(location) else { return true }
+            if model.draft != nil, model.isAwaitingSecondPoint {
+                model.updateDraftEnd(to: location, layout: layout)
+                draftStartedThisGesture = false
+            } else {
+                model.beginDraft(at: location, layout: layout)
+                draftStartedThisGesture = true
+            }
+            mode = .drawing
+            return true
+        }
+        guard let hit = model.hitTestDrawing(at: location, layout: layout) else { return false }
+        #if os(iOS)
+        // Touch screens: a drawing must already be selected to be dragged,
+        // so that panning across a line never moves it by accident.
+        guard model.selectedDrawingID == hit.id else {
+            tapCandidate = hit.id
+            return false
+        }
+        #endif
+        model.selectedDrawingID = hit.id
+        switch hit.part {
+        case .handle(let index):
+            mode = .movingHandle(id: hit.id, index: index)
+        case .body:
+            guard let drawing = model.drawings.first(where: { $0.id == hit.id }) else { return false }
+            mode = .movingDrawing(id: hit.id, original: drawing.points, start: location)
+        }
+        return true
+    }
+
+    private func finishDrawing(_ value: DragGesture.Value, model: ChartModel) {
+        guard let draft = model.draft else { return }
+        let moved = hypot(value.translation.width, value.translation.height) > 6
+        if draft.kind.pointCount > 1, draftStartedThisGesture, !moved {
+            // First point placed with a tap / click: wait for the second one.
+            model.isAwaitingSecondPoint = true
+            return
+        }
+        model.commitDraft()
     }
 
     // MARK: Pinch
 
     func magnifyChanged(_ value: MagnifyGesture.Value, model: ChartModel) {
         if mode != .pinching {
+            if mode == .drawing {
+                // A pinch is not a drawing: drop the shape that the first finger started.
+                model.draft = nil
+                model.isAwaitingSecondPoint = false
+            }
             mode = .pinching
             lastMagnification = 1
             longPressTask?.cancel()

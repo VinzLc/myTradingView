@@ -36,6 +36,14 @@ struct RootView: View {
             IndicatorsView()
                 .environment(app)
         }
+        .sheet(isPresented: $app.isAlertsPresented) {
+            AlertsView()
+                .environment(app)
+        }
+        .sheet(item: $app.alertDraft) { draft in
+            AlertEditorSheet(draft: draft)
+                .environment(app)
+        }
         #if os(iOS)
         .sheet(isPresented: $app.isSettingsPresented) {
             NavigationStack {

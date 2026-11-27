@@ -2,29 +2,28 @@ import Foundation
 import Observation
 import TradingCore
 
-/// Persisted list of followed instruments with live quotes
-/// (Binance pushes over WebSocket, Yahoo is polled every ~20 s).
+/// Persisted list of followed instruments. Live quotes come from the shared `QuoteHub`.
 @MainActor
 @Observable
 final class WatchlistStore {
+    static let storageKey = "watchlist.v1"
+
     private(set) var items: [Instrument] {
         didSet {
             Persistence.save(items, forKey: Self.storageKey)
-            if Set(oldValue.map(\.id)) != Set(items.map(\.id)) { restartStreams() }
+            hub.subscribe("watchlist", to: items)
         }
     }
-    private(set) var quotes: [Instrument.ID: Quote] = [:]
 
-    @ObservationIgnored private let providers: ProviderRegistry
-    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
-    @ObservationIgnored private var isActive = false
+    @ObservationIgnored private let hub: QuoteHub
 
-    private static let storageKey = "watchlist.v1"
-
-    init(providers: ProviderRegistry) {
-        self.providers = providers
+    init(hub: QuoteHub) {
+        self.hub = hub
         items = Persistence.load([Instrument].self, forKey: Self.storageKey) ?? Self.defaults
+        hub.subscribe("watchlist", to: items)
     }
+
+    var quotes: [Instrument.ID: Quote] { hub.quotes }
 
     func contains(_ instrument: Instrument) -> Bool {
         items.contains { $0.id == instrument.id }
@@ -55,30 +54,10 @@ final class WatchlistStore {
         items.move(fromOffsets: source, toOffset: destination)
     }
 
-    func setActive(_ active: Bool) {
-        guard active != isActive else { return }
-        isActive = active
-        restartStreams()
-    }
-
-    private func restartStreams() {
-        tasks.forEach { $0.cancel() }
-        tasks.removeAll()
-        guard isActive else { return }
-        for source in DataSource.allCases {
-            let symbols = items.filter { $0.source == source }.map(\.symbol)
-            guard !symbols.isEmpty else { continue }
-            let stream = providers.provider(for: source).quotes(symbols: symbols)
-            tasks.append(Task {
-                for await batch in stream {
-                    var updated = self.quotes
-                    for (symbol, quote) in batch {
-                        updated["\(source.rawValue):\(symbol)"] = quote
-                    }
-                    self.quotes = updated
-                }
-            })
-        }
+    /// Re-reads the saved list (after an iCloud update, for instance).
+    func reload() {
+        guard let saved = Persistence.load([Instrument].self, forKey: Self.storageKey), saved != items else { return }
+        items = saved
     }
 
     static let defaults: [Instrument] = [

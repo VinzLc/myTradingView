@@ -28,6 +28,8 @@ struct ChartRenderInput {
     /// Drawing being created.
     var draft: Drawing?
     var selectedDrawingID: UUID?
+    /// Active price alerts of the displayed symbol.
+    var alerts: [PriceAlert]
 }
 
 struct RenderedIndicator {
@@ -133,6 +135,7 @@ struct ChartRenderer {
         drawSeries(&main, range: range, scale: mainScale)
         drawOverlayLines(&main, range: range, scale: mainScale)
         drawLastPriceLine(&main, scale: mainScale)
+        drawAlertLines(&main)
         drawDrawings(&main)
 
         for i in panes.indices {
@@ -444,6 +447,36 @@ struct ChartRenderer {
         context.fill(paths[3], with: .color(theme.down.opacity(0.45)))
     }
 
+    // MARK: Alerts
+
+    static let alertColor = Color(hex: "#FFB300")
+
+    private func drawAlertLines(_ context: inout GraphicsContext) {
+        for alert in input.alerts {
+            let y = crisp(input.geometry.y(forPrice: alert.price))
+            guard y >= layout.main.minY, y <= layout.main.maxY else { continue }
+            var path = Path()
+            path.move(to: CGPoint(x: 0, y: y))
+            path.addLine(to: CGPoint(x: layout.plotWidth, y: y))
+            context.stroke(path, with: .color(Self.alertColor.opacity(0.9)), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
+        }
+    }
+
+    /// Amber tag with a bell on the price axis.
+    private func alertTag(_ context: inout GraphicsContext, price: Double, y: CGFloat) {
+        let text = context.resolve(Text(input.priceFormat.string(price))
+            .font(.system(size: 11, weight: .medium).monospacedDigit())
+            .foregroundStyle(Color.black))
+        var bell = context.resolve(Image(systemName: "bell.fill"))
+        bell.shading = .color(.black)
+        let size = text.measure(in: CGSize(width: 300, height: 40))
+        let rect = CGRect(x: layout.plotWidth + 1, y: y - size.height / 2 - 2,
+                          width: max(layout.priceAxisWidth - 2, size.width + 24), height: size.height + 4)
+        context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(Self.alertColor))
+        context.draw(bell, in: CGRect(x: rect.minX + 4, y: y - 5, width: 10, height: 10))
+        context.draw(text, at: CGPoint(x: rect.minX + 17, y: y), anchor: .leading)
+    }
+
     // MARK: Drawings
 
     private func drawDrawings(_ context: inout GraphicsContext) {
@@ -556,6 +589,12 @@ struct ChartRenderer {
             let y = mainScale.y(anchor.price)
             guard y > layout.main.minY, y < layout.main.maxY else { continue }
             tag(&context, input.priceFormat.string(anchor.price), y: y, background: Color(hex: drawing.colorHex), foreground: .white)
+        }
+
+        for alert in input.alerts {
+            let y = mainScale.y(alert.price)
+            guard y > layout.main.minY, y < layout.main.maxY else { continue }
+            alertTag(&context, price: alert.price, y: y)
         }
 
         for i in panes.indices {

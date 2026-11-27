@@ -199,7 +199,8 @@ final class ChartModel {
         ChartLayout(size: size, paneCount: visiblePaneIndicators.count, priceAxisWidth: priceAxisWidth, compact: compact)
     }
 
-    func renderInput(layout: ChartLayout, theme: ChartTheme, displayScale: CGFloat, compact: Bool) -> ChartRenderInput {
+    func renderInput(layout: ChartLayout, theme: ChartTheme, displayScale: CGFloat, compact: Bool,
+                     alerts: [PriceAlert] = []) -> ChartRenderInput {
         let rendered: (IndicatorConfig) -> RenderedIndicator? = { config in
             self.results[config.id].map { RenderedIndicator(config: config, result: $0) }
         }
@@ -226,7 +227,8 @@ final class ChartModel {
             geometry: makeGeometry(layout: layout, overlays: overlays),
             drawings: drawings,
             draft: draft,
-            selectedDrawingID: selectedDrawingID
+            selectedDrawingID: selectedDrawingID,
+            alerts: alerts
         )
     }
 

@@ -4,6 +4,8 @@ import TradingCore
 /// Interactive price chart: Canvas rendering + legends + gestures + drawing controls.
 struct ChartView: View {
     let model: ChartModel
+    /// Active alerts of the displayed symbol, drawn as dashed levels.
+    var alerts: [PriceAlert] = []
     var onCreateAlert: ((Double) -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
@@ -15,7 +17,8 @@ struct ChartView: View {
         GeometryReader { proxy in
             let theme = ChartTheme.forScheme(colorScheme)
             let layout = model.layout(for: proxy.size, compact: isCompact)
-            let input = model.renderInput(layout: layout, theme: theme, displayScale: displayScale, compact: isCompact)
+            let input = model.renderInput(layout: layout, theme: theme, displayScale: displayScale,
+                                          compact: isCompact, alerts: alerts)
 
             ZStack(alignment: .topLeading) {
                 Canvas(opaque: true) { context, _ in

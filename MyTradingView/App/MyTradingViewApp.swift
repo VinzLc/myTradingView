@@ -37,6 +37,11 @@ struct ChartCommands: Commands {
                 .keyboardShortcut("k")
             Button("Indicateurs…") { app.isIndicatorsPresented = true }
                 .keyboardShortcut("i")
+            Button("Nouvelle alerte…") { app.newAlert() }
+                .keyboardShortcut("a", modifiers: .option)
+                .disabled(app.chart.instrument == nil)
+            Button("Alertes…") { app.isAlertsPresented = true }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
             Divider()
             ForEach(Array(Timeframe.allCases.enumerated()), id: \.element) { index, timeframe in
                 Button(timeframe.longLabel) { app.chart.setTimeframe(timeframe) }

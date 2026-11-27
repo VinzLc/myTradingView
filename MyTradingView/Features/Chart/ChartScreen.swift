@@ -16,7 +16,9 @@ struct ChartScreen: View {
                 ChartToolbar(compact: false)
                 Divider()
             }
-            ChartView(model: chart)
+            ChartView(model: chart, alerts: app.alerts.activeAlerts(for: chart.instrument?.id)) { price in
+                app.newAlert(price: price)
+            }
             if isCompact {
                 Divider()
                 ChartToolbar(compact: true)
@@ -150,6 +152,18 @@ struct ChartToolbar: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Outils de dessin")
+
+            Button {
+                app.isAlertsPresented = true
+            } label: {
+                let hasAlerts = !app.alerts.activeAlerts(for: chart.instrument?.id).isEmpty
+                Image(systemName: hasAlerts ? "bell.badge" : "bell")
+                    .font(.system(size: 14))
+                    .frame(width: 32, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Alertes de prix (⌥A pour en créer une)")
 
             Button {
                 app.isIndicatorsPresented = true

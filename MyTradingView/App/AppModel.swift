@@ -27,7 +27,9 @@ enum Appearance: String, CaseIterable, Identifiable {
 @MainActor
 @Observable
 final class AppModel {
+    let quotes: QuoteHub
     let watchlist: WatchlistStore
+    let alerts: AlertCenter
     let chart: ChartModel
     let search: SymbolSearchModel
 
@@ -43,6 +45,9 @@ final class AppModel {
     var isSearchPresented = false
     var isIndicatorsPresented = false
     var isSettingsPresented = false
+    var isAlertsPresented = false
+    /// Alert being created from the chart (presented as a sheet).
+    var alertDraft: AlertDraft?
     var indicatorToEdit: UUID?
     var appearance: Appearance {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "app.appearance") }
@@ -51,12 +56,18 @@ final class AppModel {
     @ObservationIgnored private var started = false
 
     init(providers: ProviderRegistry = ProviderRegistry()) {
-        watchlist = WatchlistStore(providers: providers)
+        let hub = QuoteHub(providers: providers)
+        quotes = hub
+        watchlist = WatchlistStore(hub: hub)
+        alerts = AlertCenter(hub: hub)
         chart = ChartModel(providers: providers)
         search = SymbolSearchModel(providers: providers)
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "app.appearance") ?? "") ?? .dark
         compactColumn = .detail
         selection = (chart.instrument ?? watchlist.items.first)?.id
+        alerts.notifier.onOpenInstrument = { [weak self] id in
+            self?.openInstrument(withID: id)
+        }
     }
 
     /// Starts network activity once the UI is on screen.
@@ -68,12 +79,34 @@ final class AppModel {
         } else {
             compactColumn = .sidebar
         }
-        watchlist.setActive(true)
+        quotes.setActive(true)
     }
 
     func setActive(_ active: Bool) {
         chart.setActive(active)
-        watchlist.setActive(active)
+        #if os(iOS)
+        // iOS suspends background apps anyway. On Mac, quotes keep flowing so
+        // that alerts are still checked while the window is hidden or closed.
+        quotes.setActive(active)
+        #endif
+    }
+
+    // MARK: Alerts
+
+    func makeAlertDraft(price: Double?) -> AlertDraft? {
+        guard let instrument = chart.instrument else { return nil }
+        let current = alerts.currentPrice(of: instrument) ?? chart.rawCandles.last?.close
+        return AlertDraft(instrument: instrument, price: price ?? current ?? 0, currentPrice: current)
+    }
+
+    /// Opens the alert form for the displayed symbol, pre-filled with `price` (or the last price).
+    func newAlert(price: Double? = nil) {
+        alertDraft = makeAlertDraft(price: price)
+    }
+
+    func openInstrument(withID id: Instrument.ID) {
+        let known = watchlist.instrument(withID: id) ?? alerts.alerts.first { $0.instrument.id == id }?.instrument
+        if let known { open(known) }
     }
 
     func open(_ instrument: Instrument) {

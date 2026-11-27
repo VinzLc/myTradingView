@@ -27,10 +27,13 @@ final class ChartModel {
     struct LegendValue {
         var value: Double
         var colorHex: String
+        /// Shown instead of the value (e.g. "Zone +2 · Orange").
+        var text: String?
     }
 
     /// Synced with iCloud.
     nonisolated static let indicatorsStorageKey = "chart.indicators.v1"
+    nonisolated static let timeframesStorageKey = "chart.timeframes.v1"
 
     private enum Keys {
         static let instrument = "chart.instrument"
@@ -38,16 +41,17 @@ final class ChartModel {
         static let style = "chart.style"
         static let volume = "chart.showVolume"
         static let indicators = ChartModel.indicatorsStorageKey
+        static let timeframes = ChartModel.timeframesStorageKey
         static let timeZone = "chart.timeZoneMode"
         static let magnet = "chart.magnet"
+        static let candlePalette = "chart.candlePalette"
+        static let trendIntroduced = "chart.trendIntroduced"
     }
 
     static let palette = ["#2962FF", "#FF9800", "#E91E63", "#00BCD4", "#9C27B0", "#4CAF50", "#FFC107", "#795548"]
 
     static let defaultIndicators: [IndicatorConfig] = [
-        IndicatorConfig(kind: .ema, length: 20, colorHex: "#2962FF"),
-        IndicatorConfig(kind: .ema, length: 50, colorHex: "#FF9800"),
-        IndicatorConfig(kind: .rsi),
+        IndicatorConfig(kind: .trend),
     ]
 
     static var defaultBarSpacing: Double {
@@ -83,6 +87,13 @@ final class ChartModel {
             Persistence.save(indicators, forKey: Keys.indicators)
             recomputeIndicators()
         }
+    }
+    /// Timeframes shown in the toolbar (custom ones included), in the user's order.
+    private(set) var favoriteTimeframes: [Timeframe] {
+        didSet { Persistence.save(favoriteTimeframes, forKey: Keys.timeframes) }
+    }
+    var candlePalette: CandlePalette {
+        didSet { UserDefaults.standard.set(candlePalette.rawValue, forKey: Keys.candlePalette) }
     }
 
     // MARK: Data
@@ -137,6 +148,10 @@ final class ChartModel {
     // MARK: Private
 
     @ObservationIgnored private let providers: ProviderRegistry
+    /// Native bars fetched from the source; `rawCandles` are built from them.
+    @ObservationIgnored private var baseCandles: [Candle] = []
+    @ObservationIgnored private var plan = TimeframePlan(target: .h1, native: [.h1])
+    @ObservationIgnored private var sessionStart: TimeInterval = 0
     @ObservationIgnored private var exchangeTimeZone: TimeZone = .gmt
     @ObservationIgnored private var historyExhausted = false
     @ObservationIgnored private var historyRetryAfter = Date.distantPast
@@ -151,15 +166,52 @@ final class ChartModel {
         self.providers = providers
         let defaults = UserDefaults.standard
         instrument = Persistence.load(Instrument.self, forKey: Keys.instrument)
-        timeframe = Timeframe(rawValue: defaults.string(forKey: Keys.timeframe) ?? "") ?? .h1
+        timeframe = Timeframe(label: defaults.string(forKey: Keys.timeframe) ?? "") ?? .h1
         style = ChartStyle(rawValue: defaults.string(forKey: Keys.style) ?? "") ?? .candles
         showVolume = defaults.object(forKey: Keys.volume) as? Bool ?? true
         timeZoneMode = TimeZoneMode(rawValue: defaults.string(forKey: Keys.timeZone) ?? "") ?? .local
-        indicators = Persistence.load([IndicatorConfig].self, forKey: Keys.indicators) ?? Self.defaultIndicators
+        favoriteTimeframes = Persistence.load([Timeframe].self, forKey: Keys.timeframes) ?? Timeframe.defaultFavorites
+        candlePalette = CandlePalette(rawValue: defaults.string(forKey: Keys.candlePalette) ?? "") ?? .classic
         magnetEnabled = defaults.object(forKey: Keys.magnet) as? Bool ?? true
+        if var saved = Persistence.load([IndicatorConfig].self, forKey: Keys.indicators) {
+            // Introduce the Trend indicator once on charts customized before it existed.
+            if !defaults.bool(forKey: Keys.trendIntroduced), !saved.contains(where: { $0.kind == .trend }) {
+                saved.insert(IndicatorConfig(kind: .trend), at: 0)
+                Persistence.save(saved, forKey: Keys.indicators)
+            }
+            indicators = saved
+        } else {
+            indicators = Self.defaultIndicators
+        }
+        defaults.set(true, forKey: Keys.trendIntroduced)
         if let instrument {
             drawings = drawingStore.drawings(for: instrument.id)
         }
+    }
+
+    // MARK: Timeframe favorites
+
+    func addFavorite(_ timeframe: Timeframe) {
+        guard !favoriteTimeframes.contains(timeframe) else { return }
+        favoriteTimeframes.append(timeframe)
+    }
+
+    func removeFavorites(at offsets: IndexSet) {
+        favoriteTimeframes.remove(atOffsets: offsets)
+    }
+
+    func moveFavorites(from source: IndexSet, to destination: Int) {
+        favoriteTimeframes.move(fromOffsets: source, toOffset: destination)
+    }
+
+    func resetFavorites() {
+        favoriteTimeframes = Timeframe.defaultFavorites
+    }
+
+    /// Re-reads the saved favorites (after an iCloud update).
+    func reloadFavorites() {
+        guard let saved = Persistence.load([Timeframe].self, forKey: Keys.timeframes), saved != favoriteTimeframes else { return }
+        favoriteTimeframes = saved
     }
 
     // MARK: Derived state
@@ -187,6 +239,16 @@ final class ChartModel {
 
     func legendValues(for config: IndicatorConfig, at index: Int?) -> [LegendValue] {
         guard let index, let result = results[config.id] else { return [] }
+        if config.kind == .trend {
+            guard result.lines.count > 1, index < result.lines[0].values.count, let candle = rawCandle(at: index) else { return [] }
+            let mean = result.lines[0].values[index]
+            let unit = result.lines[1].values[index] - mean
+            let level = Trend.level(of: candle.close, mean: mean, unit: unit)
+            let zone = LegendValue(value: .nan,
+                                   colorHex: level == 0 ? Trend.meanColorHex : Trend.colorHex(level: level),
+                                   text: level == 0 ? "Zone neutre" : "Zone \(Trend.title(level: level))")
+            return [LegendValue(value: mean, colorHex: Trend.meanColorHex), zone]
+        }
         var values: [LegendValue] = []
         for line in result.lines where index < line.values.count {
             values.append(LegendValue(value: line.values[index], colorHex: line.colorHex))
@@ -203,7 +265,12 @@ final class ChartModel {
     }
 
     func renderInput(layout: ChartLayout, theme: ChartTheme, displayScale: CGFloat, compact: Bool,
-                     alerts: [PriceAlert] = []) -> ChartRenderInput {
+                     alerts: [PriceAlert] = [], zoneAlerts: [TrendAlert] = []) -> ChartRenderInput {
+        let zoneLevels: [ZoneAlertLevel] = zoneAlerts.compactMap { alert in
+            let (mean, unit) = alert.settings.bands(rawCandles)
+            guard let m = mean.last, let u = unit.last, m.isFinite, u.isFinite else { return nil }
+            return ZoneAlertLevel(price: alert.band(mean: m, unit: u), colorHex: Trend.colorHex(level: alert.level))
+        }
         let rendered: (IndicatorConfig) -> RenderedIndicator? = { config in
             self.results[config.id].map { RenderedIndicator(config: config, result: $0) }
         }
@@ -231,7 +298,8 @@ final class ChartModel {
             drawings: drawings,
             draft: draft,
             selectedDrawingID: selectedDrawingID,
-            alerts: alerts
+            alerts: alerts,
+            zoneAlertLevels: zoneLevels
         )
     }
 
@@ -252,16 +320,33 @@ final class ChartModel {
     func setTimeframe(_ timeframe: Timeframe) {
         guard timeframe != self.timeframe else { return }
         self.timeframe = timeframe
-        UserDefaults.standard.set(timeframe.rawValue, forKey: Keys.timeframe)
+        UserDefaults.standard.set(timeframe.label, forKey: Keys.timeframe)
         load()
     }
 
     func reload() { load() }
 
+    /// How the displayed symbol's source builds a timeframe (native or merged from smaller bars).
+    func plan(for timeframe: Timeframe) -> TimeframePlan? {
+        instrument.map { providers.provider(for: $0.source).plan(for: timeframe) }
+    }
+
+    /// Bars wanted on the first load, and per history page.
+    private static let initialBars = 600
+    private static let historyBars = 400
+    /// Upper bound of base bars fetched at once (e.g. 1-minute bars for a 184m chart).
+    private static let maxBaseBarsPerLoad = 60_000
+    private static let maxBaseBars = 200_000
+
+    private func rebuildFromBase() -> [Candle] {
+        plan.aggregate(baseCandles, timeZone: exchangeTimeZone, sessionStart: sessionStart)
+    }
+
     func load() {
         cancelTasks()
         generation += 1
         let generation = self.generation
+        baseCandles = []
         rawCandles = []
         candles = []
         candleTimes = []
@@ -277,10 +362,12 @@ final class ChartModel {
         }
         phase = .loading
         let provider = providers.provider(for: instrument.source)
-        let timeframe = self.timeframe
+        let plan = provider.plan(for: timeframe)
+        self.plan = plan
+        let count = min(Self.initialBars * plan.factor, Self.maxBaseBarsPerLoad)
         loadTask = Task {
             do {
-                let series = try await provider.candles(symbol: instrument.symbol, timeframe: timeframe)
+                let series = try await provider.candles(symbol: instrument.symbol, interval: plan.base, count: count)
                 guard generation == self.generation else { return }
                 self.apply(series, instrument: instrument)
                 self.phase = .ready
@@ -302,7 +389,9 @@ final class ChartModel {
         exchangeTimeZone = series.timeZone
         priceFormat = series.pricePrecision.map { PriceFormat(decimals: $0) }
             ?? .infer(fromPrice: series.candles.last?.close ?? 1, assetClass: instrument.assetClass)
-        rawCandles = series.candles
+        sessionStart = series.sessionStart
+        baseCandles = series.candles
+        rawCandles = rebuildFromBase()
         updateDisplayTimeZone(rebuildWeights: false)
         rebuild(timesChanged: true)
         viewport.scrollToLatest(count: candles.count)
@@ -429,7 +518,7 @@ final class ChartModel {
         liveTask?.cancel()
         guard let instrument, isActive, phase == .ready else { return }
         let generation = self.generation
-        let stream = providers.provider(for: instrument.source).liveCandles(symbol: instrument.symbol, timeframe: timeframe)
+        let stream = providers.provider(for: instrument.source).liveCandles(symbol: instrument.symbol, interval: plan.base)
         liveTask = Task {
             for await batch in stream {
                 guard generation == self.generation else { break }
@@ -443,7 +532,8 @@ final class ChartModel {
         let oldCount = rawCandles.count
         let oldLastTime = rawCandles.last?.time
         let wasShowingLatest = viewport.isShowingLatest(count: oldCount)
-        rawCandles.mergeTail(batch)
+        baseCandles.mergeTail(batch)
+        rawCandles = rebuildFromBase()
         let added = rawCandles.count - oldCount
         rebuild(timesChanged: added != 0 || rawCandles.last?.time != oldLastTime)
         if wasShowingLatest, added > 0 {
@@ -456,16 +546,17 @@ final class ChartModel {
 
     func loadHistoryIfNeeded() {
         guard phase == .ready, !isLoadingHistory, !historyExhausted, Date() >= historyRetryAfter,
-              rawCandles.count < 60_000, let instrument, let first = rawCandles.first,
+              baseCandles.count < Self.maxBaseBars, let instrument, let first = baseCandles.first,
               let range = viewport.visibleRange(count: candles.count, plotWidth: Double(plotWidth)),
               range.lowerBound < 60 else { return }
         isLoadingHistory = true
         let generation = self.generation
         let provider = providers.provider(for: instrument.source)
-        let timeframe = self.timeframe
+        let plan = self.plan
+        let count = min(Self.historyBars * plan.factor, Self.maxBaseBarsPerLoad)
         historyTask = Task {
             do {
-                let older = try await provider.candles(symbol: instrument.symbol, timeframe: timeframe, before: first.date)
+                let older = try await provider.candles(symbol: instrument.symbol, interval: plan.base, before: first.date, count: count)
                 guard generation == self.generation else { return }
                 self.isLoadingHistory = false
                 self.prepend(older, before: first.time)
@@ -483,8 +574,10 @@ final class ChartModel {
             historyExhausted = true
             return
         }
-        rawCandles.insert(contentsOf: fresh, at: 0)
-        viewport.rightEdge += Double(fresh.count)
+        baseCandles.insert(contentsOf: fresh, at: 0)
+        let oldCount = rawCandles.count
+        rawCandles = rebuildFromBase()
+        viewport.rightEdge += Double(rawCandles.count - oldCount)
         rebuild(timesChanged: true)
         clampViewport()
         loadHistoryIfNeeded()

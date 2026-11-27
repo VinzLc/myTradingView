@@ -43,47 +43,12 @@ public enum CandleProcessing {
     static func samePeriod(_ a: TimeInterval, _ b: TimeInterval, timeframe: Timeframe, calendar: Calendar) -> Bool {
         let da = Date(timeIntervalSince1970: a)
         let db = Date(timeIntervalSince1970: b)
-        switch timeframe {
-        case .d1: return calendar.isDate(da, inSameDayAs: db)
-        case .w1: return calendar.isDate(da, equalTo: db, toGranularity: .weekOfYear)
-        case .mn1: return calendar.isDate(da, equalTo: db, toGranularity: .month)
+        switch (timeframe.unit, timeframe.value) {
+        case (.day, 1): return calendar.isDate(da, inSameDayAs: db)
+        case (.week, 1): return calendar.isDate(da, equalTo: db, toGranularity: .weekOfYear)
+        case (.month, 1): return calendar.isDate(da, equalTo: db, toGranularity: .month)
         default: return b < a + timeframe.seconds
         }
-    }
-
-    /// Builds N-hour bars from 1-hour bars. Buckets are aligned on each day's first bar,
-    /// so a 9:30–16:00 session gives 9:30 and 13:30 bars (like most charting tools).
-    public static func aggregate(_ candles: [Candle], hours: Int, timeZone: TimeZone) -> [Candle] {
-        guard hours > 1 else { return candles }
-        let calendar = Calendar.exchange(timeZone)
-        let span = Double(hours) * 3_600
-        var result: [Candle] = []
-        result.reserveCapacity(candles.count / hours + 1)
-        var currentDay: Date?
-        var sessionStart: TimeInterval = 0
-        var currentBucket = -1
-        for candle in candles {
-            let day = calendar.startOfDay(for: candle.date)
-            if day != currentDay {
-                currentDay = day
-                sessionStart = candle.time
-                currentBucket = -1
-            }
-            let bucket = Int((candle.time - sessionStart) / span)
-            if bucket == currentBucket, !result.isEmpty {
-                let i = result.count - 1
-                result[i].high = max(result[i].high, candle.high)
-                result[i].low = min(result[i].low, candle.low)
-                result[i].close = candle.close
-                result[i].volume += candle.volume
-            } else {
-                currentBucket = bucket
-                var bar = candle
-                bar.time = sessionStart + Double(bucket) * span
-                result.append(bar)
-            }
-        }
-        return result
     }
 
     /// Heikin-Ashi transform.

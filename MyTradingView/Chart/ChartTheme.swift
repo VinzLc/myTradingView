@@ -44,8 +44,40 @@ struct ChartTheme {
         volumeOpacity: 0.3
     )
 
+    /// Text drawn on top of the up / down colors (last price tag).
+    var upText: Color = .white
+    var downText: Color = .white
+
     static func forScheme(_ scheme: ColorScheme) -> ChartTheme {
         scheme == .dark ? .dark : .light
+    }
+
+    func applying(_ palette: CandlePalette, scheme: ColorScheme) -> ChartTheme {
+        var theme = self
+        switch palette {
+        case .classic:
+            break
+        case .yellowCyan:
+            theme.up = scheme == .dark ? Color(hex: "#FFEB8A") : Color(hex: "#D9A800")
+            theme.down = scheme == .dark ? Color(hex: "#6FD3E8") : Color(hex: "#1597B8")
+            theme.upText = scheme == .dark ? .black : .white
+            theme.downText = scheme == .dark ? .black : .white
+        }
+        return theme
+    }
+}
+
+/// Colors of rising / falling candles.
+enum CandlePalette: String, CaseIterable, Identifiable {
+    case classic, yellowCyan
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .classic: "Vert / rouge"
+        case .yellowCyan: "Jaune / cyan"
+        }
     }
 }
 

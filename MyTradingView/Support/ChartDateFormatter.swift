@@ -39,10 +39,10 @@ final class ChartDateFormatter {
 
     func crosshairLabel(_ time: TimeInterval, timeframe: Timeframe) -> String {
         let date = Date(timeIntervalSince1970: time)
-        switch timeframe {
-        case .mn1: return fullMonthly.string(from: date)
-        case .d1, .w1: return fullDaily.string(from: date)
-        default: return fullIntraday.string(from: date)
+        switch timeframe.unit {
+        case .month: return fullMonthly.string(from: date)
+        case .day, .week: return fullDaily.string(from: date)
+        case .minute, .hour: return fullIntraday.string(from: date)
         }
     }
 }

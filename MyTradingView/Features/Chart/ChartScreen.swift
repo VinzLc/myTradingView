@@ -16,7 +16,9 @@ struct ChartScreen: View {
                 ChartToolbar(compact: false)
                 Divider()
             }
-            ChartView(model: chart, alerts: app.alerts.activeAlerts(for: chart.instrument?.id)) { price in
+            ChartView(model: chart,
+                      alerts: app.alerts.activeAlerts(for: chart.instrument?.id),
+                      zoneAlerts: app.alerts.activeTrendAlerts(for: chart.instrument?.id, timeframe: chart.timeframe)) { price in
                 app.newAlert(price: price)
             }
             if isCompact {
@@ -85,7 +87,7 @@ struct ChartToolbar: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 2) {
-                        ForEach(Timeframe.allCases) { timeframe in
+                        ForEach(toolbarTimeframes(chart)) { timeframe in
                             Button(timeframe.label) { chart.setTimeframe(timeframe) }
                                 .buttonStyle(ChipButtonStyle(isSelected: timeframe == chart.timeframe, compact: compact))
                                 .help(timeframe.longLabel)
@@ -100,6 +102,17 @@ struct ChartToolbar: View {
                     withAnimation { proxy.scrollTo(timeframe, anchor: .center) }
                 }
             }
+
+            Button {
+                app.isTimeframesPresented = true
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 26, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Unités de temps personnalisées (12m, 184m, 15D…)")
 
             separator
 
@@ -189,6 +202,13 @@ struct ChartToolbar: View {
 
     private var separator: some View {
         Divider().frame(height: 20)
+    }
+
+    /// Favorites, plus the displayed timeframe when it is a one-off custom one.
+    private func toolbarTimeframes(_ chart: ChartModel) -> [Timeframe] {
+        chart.favoriteTimeframes.contains(chart.timeframe)
+            ? chart.favoriteTimeframes
+            : [chart.timeframe] + chart.favoriteTimeframes
     }
 }
 

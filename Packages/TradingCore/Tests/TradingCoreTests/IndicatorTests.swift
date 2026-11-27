@@ -167,7 +167,8 @@ struct CandleProcessingTests {
             let time: Double = open + v * 3_600
             return Candle(time: time, open: v, high: v + 1, low: v - 1, close: v + 0.5, volume: 1)
         }
-        let out = CandleProcessing.aggregate(hourly, hours: 4, timeZone: ny)
+        let plan = TimeframePlan(target: .h4, native: [.h1])
+        let out = plan.aggregate(hourly, timeZone: ny, sessionStart: 9.5 * 3_600)
         #expect(out.count == 2)
         #expect(out[0].time == open)
         #expect(out[0].volume == 4)

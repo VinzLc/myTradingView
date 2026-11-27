@@ -16,24 +16,26 @@ public struct BinanceProvider: MarketDataProvider {
         self.http = HTTPClient(session: session)
     }
 
+    public let nativeIntervals: [Timeframe] = [.m1, .m3, .m5, .m15, .m30, .h1, .h2, .h4, .h6, .h8, .h12, .d1, .d3, .w1, .mn1]
+
     static func interval(_ timeframe: Timeframe) -> String {
-        switch timeframe {
-        case .m1: "1m"
-        case .m5: "5m"
-        case .m15: "15m"
-        case .m30: "30m"
-        case .h1: "1h"
-        case .h4: "4h"
-        case .d1: "1d"
-        case .w1: "1w"
-        case .mn1: "1M"
+        switch timeframe.unit {
+        case .minute: "\(timeframe.value)m"
+        case .hour: "\(timeframe.value)h"
+        case .day: "\(timeframe.value)d"
+        case .week: "\(timeframe.value)w"
+        case .month: "\(timeframe.value)M"
         }
     }
 
+    /// Binance serves at most 1000 bars per request; bigger loads are split into pages.
+    static let pageSize = 1000
+    static let maxPages = 60
+
     // MARK: Candles
 
-    public func candles(symbol: String, timeframe: Timeframe) async throws -> CandleSeries {
-        async let klines = fetchKlines(symbol: symbol, timeframe: timeframe)
+    public func candles(symbol: String, interval: Timeframe, count: Int) async throws -> CandleSeries {
+        async let klines = fetchPages(symbol: symbol, interval: interval, endTimeMs: nil, count: count)
         async let info = catalog.info(for: symbol, provider: self)
         let candles = try await klines
         guard !candles.isEmpty else { throw MarketDataError.noData }
@@ -41,15 +43,54 @@ public struct BinanceProvider: MarketDataProvider {
         return CandleSeries(candles: candles, timeZone: .gmt, pricePrecision: meta?.pricePrecision, currency: meta?.quote)
     }
 
-    public func candles(symbol: String, timeframe: Timeframe, before date: Date) async throws -> [Candle] {
+    public func candles(symbol: String, interval: Timeframe, before date: Date, count: Int) async throws -> [Candle] {
         let endTime = Int64((date.timeIntervalSince1970 * 1000).rounded()) - 1
-        return try await fetchKlines(symbol: symbol, timeframe: timeframe, endTimeMs: endTime)
+        return try await fetchPages(symbol: symbol, interval: interval, endTimeMs: endTime, count: count)
     }
 
-    func fetchKlines(symbol: String, timeframe: Timeframe, endTimeMs: Int64? = nil, limit: Int = 1000) async throws -> [Candle] {
+    /// Fetches `count` bars ending at `endTimeMs` (now when nil), pages in parallel.
+    func fetchPages(symbol: String, interval: Timeframe, endTimeMs: Int64?, count: Int) async throws -> [Candle] {
+        let pages = min(Self.maxPages, max(1, (count + Self.pageSize - 1) / Self.pageSize))
+        if pages == 1 {
+            return try await fetchKlines(symbol: symbol, interval: interval, endTimeMs: endTimeMs, limit: min(max(count, 1), Self.pageSize))
+        }
+        if interval.unit == .month {
+            // Months have no fixed length: walk back page by page.
+            var result: [Candle] = []
+            var end = endTimeMs
+            for _ in 0..<pages {
+                let page = try await fetchKlines(symbol: symbol, interval: interval, endTimeMs: end)
+                guard let first = page.first else { break }
+                result.insert(contentsOf: page, at: 0)
+                end = Int64(first.time * 1000) - 1
+            }
+            return result
+        }
+        let end = endTimeMs ?? Int64(Date().timeIntervalSince1970 * 1000)
+        let pageSpan = Int64(interval.seconds * 1000) * Int64(Self.pageSize)
+        let all = try await withThrowingTaskGroup(of: [Candle].self) { group in
+            for page in 0..<pages {
+                let pageEnd = end - Int64(page) * pageSpan
+                group.addTask {
+                    try await fetchKlines(symbol: symbol, interval: interval, endTimeMs: pageEnd)
+                }
+            }
+            var merged: [Candle] = []
+            for try await page in group { merged.append(contentsOf: page) }
+            return merged
+        }
+        var unique: [Candle] = []
+        unique.reserveCapacity(all.count)
+        for candle in all.sorted(by: { $0.time < $1.time }) where unique.last?.time != candle.time {
+            unique.append(candle)
+        }
+        return unique
+    }
+
+    func fetchKlines(symbol: String, interval: Timeframe, endTimeMs: Int64? = nil, limit: Int = 1000) async throws -> [Candle] {
         var query = [
             ("symbol", symbol.uppercased()),
-            ("interval", Self.interval(timeframe)),
+            ("interval", Self.interval(interval)),
             ("limit", String(limit)),
         ]
         if let endTimeMs { query.append(("endTime", String(endTimeMs))) }
@@ -59,7 +100,7 @@ public struct BinanceProvider: MarketDataProvider {
 
     // MARK: Streaming
 
-    public func liveCandles(symbol: String, timeframe: Timeframe) -> AsyncStream<[Candle]> {
+    public func liveCandles(symbol: String, interval timeframe: Timeframe) -> AsyncStream<[Candle]> {
         let url = URL(string: Self.streamBase + "ws/\(symbol.lowercased())@kline_\(Self.interval(timeframe))")!
         let session = self.session
         return AsyncStream { continuation in
@@ -68,7 +109,7 @@ public struct BinanceProvider: MarketDataProvider {
                 while !Task.isCancelled {
                     do {
                         // Catch up via REST on every (re)connection, then stream.
-                        let recent = try await fetchKlines(symbol: symbol, timeframe: timeframe, limit: 500)
+                        let recent = try await fetchKlines(symbol: symbol, interval: timeframe, limit: 500)
                         continuation.yield(recent)
                         try await WebSocketReader.read(url: url, session: session) { data in
                             if let event = try? JSONDecoder().decode(BinanceKlineEvent.self, from: data) {

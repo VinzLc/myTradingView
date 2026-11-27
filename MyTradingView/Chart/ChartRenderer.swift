@@ -30,6 +30,13 @@ struct ChartRenderInput {
     var selectedDrawingID: UUID?
     /// Active price alerts of the displayed symbol.
     var alerts: [PriceAlert]
+    /// Current price of the bands watched by Trend zone alerts (displayed symbol and timeframe).
+    var zoneAlertLevels: [ZoneAlertLevel]
+}
+
+struct ZoneAlertLevel {
+    var price: Double
+    var colorHex: String
 }
 
 struct RenderedIndicator {
@@ -361,27 +368,64 @@ struct ChartRenderer {
     private func drawOverlayFills(_ context: inout GraphicsContext, range: ClosedRange<Int>, scale s: ValueScale) {
         for overlay in input.overlays {
             let lines = overlay.result.lines
-            guard let fill = overlay.result.fill, fill.upper < lines.count, fill.lower < lines.count else { continue }
-            let upper = lines[fill.upper].values
-            let lower = lines[fill.lower].values
-            var top: [CGPoint] = []
-            var bottom: [CGPoint] = []
-            for i in extended(range) where i < upper.count && i < lower.count && upper[i].isFinite && lower[i].isFinite {
-                top.append(CGPoint(x: x(i), y: s.y(upper[i])))
-                bottom.append(CGPoint(x: x(i), y: s.y(lower[i])))
+            for fill in overlay.result.fills where fill.upper < lines.count && fill.lower < lines.count {
+                drawFill(&context, fill: fill, upper: lines[fill.upper].values, lower: lines[fill.lower].values, range: range, scale: s)
             }
-            guard top.count > 1 else { continue }
+        }
+    }
+
+    /// Fills between two lines. With a negative color, the area is split into runs
+    /// where the upper line is above (normal color) or below (negative color) the lower one.
+    private func drawFill(_ context: inout GraphicsContext, fill: IndicatorResult.Fill, upper: [Double], lower: [Double],
+                          range: ClosedRange<Int>, scale s: ValueScale) {
+        var polygons: [(path: Path, positive: Bool)] = []
+        var top: [CGPoint] = []
+        var bottom: [CGPoint] = []
+        var runIsPositive = true
+        func close() {
+            guard top.count > 1 else { return }
             var path = Path()
             path.addLines(top)
             for point in bottom.reversed() { path.addLine(to: point) }
             path.closeSubpath()
-            context.fill(path, with: .color(Color(hex: fill.colorHex).opacity(fill.opacity)))
+            polygons.append((path, runIsPositive))
+        }
+        for i in extended(range) where i < upper.count && i < lower.count {
+            let u = upper[i]
+            let l = lower[i]
+            guard u.isFinite, l.isFinite else {
+                close()
+                top.removeAll()
+                bottom.removeAll()
+                continue
+            }
+            let a = CGPoint(x: x(i), y: s.y(u))
+            let b = CGPoint(x: x(i), y: s.y(l))
+            let positive = fill.negativeColorHex == nil || u >= l
+            if !top.isEmpty, positive != runIsPositive {
+                // The trend flips: close the run on this bar and start the next one from it.
+                top.append(a)
+                bottom.append(b)
+                close()
+                top = [a]
+                bottom = [b]
+            } else {
+                top.append(a)
+                bottom.append(b)
+            }
+            runIsPositive = positive
+        }
+        close()
+        let positiveColor = Color(hex: fill.colorHex).opacity(fill.opacity)
+        let negativeColor = Color(hex: fill.negativeColorHex ?? fill.colorHex).opacity(fill.opacity)
+        for polygon in polygons {
+            context.fill(polygon.path, with: .color(polygon.positive ? positiveColor : negativeColor))
         }
     }
 
     private func drawOverlayLines(_ context: inout GraphicsContext, range: ClosedRange<Int>, scale s: ValueScale) {
         for overlay in input.overlays {
-            for line in overlay.result.lines {
+            for line in overlay.result.lines where line.width > 0 {
                 stroke(&context, values: line.values, range: range, scale: s, color: Color(hex: line.colorHex), width: line.width)
             }
         }
@@ -423,7 +467,7 @@ struct ChartRenderer {
         if let histogram = result.histogram {
             drawHistogram(&context, values: histogram, range: range, scale: s)
         }
-        for line in result.lines {
+        for line in result.lines where line.width > 0 {
             stroke(&context, values: line.values, range: range, scale: s, color: Color(hex: line.colorHex), width: line.width)
         }
     }
@@ -452,18 +496,20 @@ struct ChartRenderer {
     static let alertColor = Color(hex: "#FFB300")
 
     private func drawAlertLines(_ context: inout GraphicsContext) {
-        for alert in input.alerts {
-            let y = crisp(input.geometry.y(forPrice: alert.price))
+        let levels = input.alerts.map { ($0.price, Self.alertColor) }
+            + input.zoneAlertLevels.map { ($0.price, Color(hex: $0.colorHex)) }
+        for (price, color) in levels {
+            let y = crisp(input.geometry.y(forPrice: price))
             guard y >= layout.main.minY, y <= layout.main.maxY else { continue }
             var path = Path()
             path.move(to: CGPoint(x: 0, y: y))
             path.addLine(to: CGPoint(x: layout.plotWidth, y: y))
-            context.stroke(path, with: .color(Self.alertColor.opacity(0.9)), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
+            context.stroke(path, with: .color(color.opacity(0.9)), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
         }
     }
 
-    /// Amber tag with a bell on the price axis.
-    private func alertTag(_ context: inout GraphicsContext, price: Double, y: CGFloat) {
+    /// Tag with a bell on the price axis (amber for price alerts, zone color for Trend alerts).
+    private func alertTag(_ context: inout GraphicsContext, price: Double, y: CGFloat, color: Color = ChartRenderer.alertColor) {
         let text = context.resolve(Text(input.priceFormat.string(price))
             .font(.system(size: 11, weight: .medium).monospacedDigit())
             .foregroundStyle(Color.black))
@@ -472,7 +518,7 @@ struct ChartRenderer {
         let size = text.measure(in: CGSize(width: 300, height: 40))
         let rect = CGRect(x: layout.plotWidth + 1, y: y - size.height / 2 - 2,
                           width: max(layout.priceAxisWidth - 2, size.width + 24), height: size.height + 4)
-        context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(Self.alertColor))
+        context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(color))
         context.draw(bell, in: CGRect(x: rect.minX + 4, y: y - 5, width: 10, height: 10))
         context.draw(text, at: CGPoint(x: rect.minX + 17, y: y), anchor: .leading)
     }
@@ -596,6 +642,11 @@ struct ChartRenderer {
             guard y > layout.main.minY, y < layout.main.maxY else { continue }
             alertTag(&context, price: alert.price, y: y)
         }
+        for level in input.zoneAlertLevels {
+            let y = mainScale.y(level.price)
+            guard y > layout.main.minY, y < layout.main.maxY else { continue }
+            alertTag(&context, price: level.price, y: y, color: Color(hex: level.colorHex))
+        }
 
         for i in panes.indices {
             let s = paneScales[i]
@@ -613,7 +664,8 @@ struct ChartRenderer {
         }
 
         if let price = input.lastPrice, let lastY, lastY >= layout.main.minY, lastY <= layout.main.maxY {
-            tag(&context, input.priceFormat.string(price), y: lastY, background: lastColor, foreground: .white)
+            tag(&context, input.priceFormat.string(price), y: lastY, background: lastColor,
+                foreground: input.lastIsUp ? theme.upText : theme.downText)
         }
     }
 

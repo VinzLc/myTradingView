@@ -111,6 +111,11 @@ struct IndicatorLegendRow: View {
             Button("Paramètres…", systemImage: "slider.horizontal.3") {
                 app.editIndicator(config.id)
             }
+            if config.kind == .trend {
+                Button("Alerte sur une zone…", systemImage: "bell.badge") {
+                    app.newTrendAlert(settings: TrendSettings(config))
+                }
+            }
             Divider()
             Button("Supprimer", systemImage: "trash", role: .destructive) {
                 app.chart.removeIndicator(config.id)
@@ -121,7 +126,7 @@ struct IndicatorLegendRow: View {
                     .foregroundStyle(config.isVisible ? theme.text : theme.secondaryText)
                 if config.isVisible {
                     ForEach(Array(values.enumerated()), id: \.offset) { _, item in
-                        Text(item.value.isFinite ? format(item.value) : "—")
+                        Text(item.text ?? (item.value.isFinite ? format(item.value) : "—"))
                             .foregroundStyle(Color(hex: item.colorHex))
                     }
                 } else {

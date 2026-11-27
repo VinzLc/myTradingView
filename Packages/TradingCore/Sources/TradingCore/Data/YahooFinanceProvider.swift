@@ -13,82 +13,136 @@ public struct YahooFinanceProvider: MarketDataProvider {
         http = HTTPClient(session: session, headers: ["User-Agent": "Mozilla/5.0", "Accept": "application/json"])
     }
 
-    /// How each timeframe maps onto Yahoo's API and its history limits.
-    struct Plan: Sendable {
-        let interval: String
-        let initialRange: String
-        let aggregateHours: Int?
-        let historyChunk: TimeInterval
-        /// Yahoo only serves intraday data for a limited look-back window.
+    public let nativeIntervals: [Timeframe] = [.m1, .m2, .m5, .m15, .m30, .h1, .d1, .w1, .mn1]
+
+    static func interval(_ timeframe: Timeframe) -> String {
+        switch timeframe {
+        case .m1: "1m"
+        case .m2: "2m"
+        case .m5: "5m"
+        case .m15: "15m"
+        case .m30: "30m"
+        case .h1: "60m"
+        case .w1: "1wk"
+        case .mn1: "1mo"
+        default: "1d"
+        }
+    }
+
+    /// What Yahoo serves for each native interval.
+    struct Limits: Sendable {
+        /// How far back the interval is available (intraday data is limited).
         let maxLookback: TimeInterval?
+        /// Longest window per request (1-minute data: 7 days).
+        let maxSpanPerRequest: TimeInterval?
         let pollRange: String
         let pollEvery: Duration
     }
 
-    static func plan(for timeframe: Timeframe) -> Plan {
+    static func limits(for interval: Timeframe) -> Limits {
         let day = 86_400.0
-        switch timeframe {
-        case .m1: return Plan(interval: "1m", initialRange: "5d", aggregateHours: nil, historyChunk: 5 * day, maxLookback: 29 * day, pollRange: "1d", pollEvery: .seconds(10))
-        case .m5: return Plan(interval: "5m", initialRange: "1mo", aggregateHours: nil, historyChunk: 20 * day, maxLookback: 59 * day, pollRange: "1d", pollEvery: .seconds(15))
-        case .m15: return Plan(interval: "15m", initialRange: "1mo", aggregateHours: nil, historyChunk: 20 * day, maxLookback: 59 * day, pollRange: "5d", pollEvery: .seconds(20))
-        case .m30: return Plan(interval: "30m", initialRange: "1mo", aggregateHours: nil, historyChunk: 20 * day, maxLookback: 59 * day, pollRange: "5d", pollEvery: .seconds(30))
-        case .h1: return Plan(interval: "60m", initialRange: "6mo", aggregateHours: nil, historyChunk: 120 * day, maxLookback: 729 * day, pollRange: "5d", pollEvery: .seconds(30))
-        case .h4: return Plan(interval: "60m", initialRange: "1y", aggregateHours: 4, historyChunk: 180 * day, maxLookback: 729 * day, pollRange: "1mo", pollEvery: .seconds(60))
-        case .d1: return Plan(interval: "1d", initialRange: "2y", aggregateHours: nil, historyChunk: 5 * 365 * day, maxLookback: nil, pollRange: "5d", pollEvery: .seconds(60))
-        case .w1: return Plan(interval: "1wk", initialRange: "10y", aggregateHours: nil, historyChunk: 20 * 365 * day, maxLookback: nil, pollRange: "3mo", pollEvery: .seconds(120))
-        case .mn1: return Plan(interval: "1mo", initialRange: "max", aggregateHours: nil, historyChunk: 50 * 365 * day, maxLookback: nil, pollRange: "1y", pollEvery: .seconds(300))
+        switch interval {
+        case .m1: return Limits(maxLookback: 29 * day, maxSpanPerRequest: 7 * day, pollRange: "1d", pollEvery: .seconds(10))
+        case .m2, .m5: return Limits(maxLookback: 59 * day, maxSpanPerRequest: nil, pollRange: "1d", pollEvery: .seconds(15))
+        case .m15, .m30: return Limits(maxLookback: 59 * day, maxSpanPerRequest: nil, pollRange: "5d", pollEvery: .seconds(20))
+        case .h1: return Limits(maxLookback: 729 * day, maxSpanPerRequest: nil, pollRange: "5d", pollEvery: .seconds(30))
+        case .w1: return Limits(maxLookback: nil, maxSpanPerRequest: nil, pollRange: "3mo", pollEvery: .seconds(120))
+        case .mn1: return Limits(maxLookback: nil, maxSpanPerRequest: nil, pollRange: "1y", pollEvery: .seconds(300))
+        default: return Limits(maxLookback: nil, maxSpanPerRequest: nil, pollRange: "5d", pollEvery: .seconds(60))
+        }
+    }
+
+    /// Calendar time needed for `count` bars, assuming the shortest sessions
+    /// (stocks: 6.5 trading hours a day, 5 days a week). 24/7 markets get more bars.
+    static func span(for count: Int, interval: Timeframe) -> TimeInterval {
+        let bars = Double(max(count, 1))
+        switch interval.unit {
+        case .minute, .hour: return bars * interval.seconds * (24 / 6.5) * (7.0 / 5.0) + 3 * 86_400
+        case .day: return bars * interval.seconds * (7.0 / 5.0) + 5 * 86_400
+        case .week, .month: return bars * interval.seconds + 31 * 86_400
         }
     }
 
     // MARK: Candles
 
-    public func candles(symbol: String, timeframe: Timeframe) async throws -> CandleSeries {
-        let plan = Self.plan(for: timeframe)
-        let result = try await fetchChart(symbol: symbol, interval: plan.interval, range: plan.initialRange)
-        let timeZone = result.meta.timeZone
-        let candles = Self.process(Self.candles(from: result), plan: plan, timeframe: timeframe, timeZone: timeZone)
-        guard !candles.isEmpty else { throw MarketDataError.noData }
-        return CandleSeries(candles: candles, timeZone: timeZone, pricePrecision: result.meta.priceHint, currency: result.meta.currency)
+    public func candles(symbol: String, interval: Timeframe, count: Int) async throws -> CandleSeries {
+        let now = Date().timeIntervalSince1970
+        var start = now - Self.span(for: count, interval: interval)
+        if let maxLookback = Self.limits(for: interval).maxLookback {
+            start = max(start, now - maxLookback + 3_600)
+        }
+        let (candles, meta) = try await fetchWindow(symbol: symbol, interval: interval, from: start, to: now + 60, tolerant: false)
+        guard let meta, !candles.isEmpty else { throw MarketDataError.noData }
+        return CandleSeries(candles: candles, timeZone: meta.timeZone, pricePrecision: meta.priceHint,
+                            currency: meta.currency, sessionStart: meta.sessionStart)
     }
 
-    public func candles(symbol: String, timeframe: Timeframe, before date: Date) async throws -> [Candle] {
-        let plan = Self.plan(for: timeframe)
+    public func candles(symbol: String, interval: Timeframe, before date: Date, count: Int) async throws -> [Candle] {
         let end = date.timeIntervalSince1970
-        let day = 86_400.0
-        var start = ((end - plan.historyChunk) / day).rounded(.down) * day
-        if let maxLookback = plan.maxLookback {
-            let earliest = ((Date().timeIntervalSince1970 - maxLookback) / day).rounded(.up) * day
-            start = max(start, earliest)
+        var start = end - Self.span(for: count, interval: interval)
+        if let maxLookback = Self.limits(for: interval).maxLookback {
+            start = max(start, Date().timeIntervalSince1970 - maxLookback + 3_600)
         }
         guard start < end - 60 else { return [] }
-
-        let result: YahooChartResponse.Result
-        do {
-            result = try await fetchChart(symbol: symbol, interval: plan.interval, period: (start, end))
-        } catch MarketDataError.http(let status, _) where (400..<500).contains(status) && status != 429 {
-            return [] // Outside of what Yahoo serves for this interval.
-        } catch MarketDataError.noData {
-            return []
-        }
-        let candles = Self.process(Self.candles(from: result), plan: plan, timeframe: timeframe, timeZone: result.meta.timeZone)
+        let (candles, _) = try await fetchWindow(symbol: symbol, interval: interval, from: start, to: end, tolerant: true)
         return candles.filter { $0.time < end }
     }
 
-    public func liveCandles(symbol: String, timeframe: Timeframe) -> AsyncStream<[Candle]> {
-        let plan = Self.plan(for: timeframe)
+    public func liveCandles(symbol: String, interval: Timeframe) -> AsyncStream<[Candle]> {
+        let limits = Self.limits(for: interval)
+        let name = Self.interval(interval)
         return AsyncStream { continuation in
             let task = Task {
                 while !Task.isCancelled {
-                    if let result = try? await fetchChart(symbol: symbol, interval: plan.interval, range: plan.pollRange) {
-                        let candles = Self.process(Self.candles(from: result), plan: plan, timeframe: timeframe, timeZone: result.meta.timeZone)
+                    if let result = try? await fetchChart(symbol: symbol, interval: name, range: limits.pollRange) {
+                        let candles = CandleProcessing.normalize(Self.candles(from: result), timeframe: interval, timeZone: result.meta.timeZone)
                         if !candles.isEmpty { continuation.yield(candles) }
                     }
-                    try? await Task.sleep(for: plan.pollEvery)
+                    try? await Task.sleep(for: limits.pollEvery)
                 }
                 continuation.finish()
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    /// Candles between two dates, split in several requests when Yahoo limits the window.
+    /// `tolerant`: windows Yahoo refuses (too old for the interval) are skipped instead of failing.
+    func fetchWindow(symbol: String, interval: Timeframe, from start: TimeInterval, to end: TimeInterval,
+                     tolerant: Bool) async throws -> (candles: [Candle], meta: YahooChartResponse.Meta?) {
+        var windows: [(TimeInterval, TimeInterval)] = []
+        if let chunk = Self.limits(for: interval).maxSpanPerRequest {
+            var cursor = end
+            while cursor > start {
+                windows.append((max(start, cursor - chunk), cursor))
+                cursor -= chunk
+            }
+        } else {
+            windows = [(start, end)]
+        }
+        let name = Self.interval(interval)
+        let lenient = tolerant || windows.count > 1
+        let results = try await withThrowingTaskGroup(of: (Int, YahooChartResponse.Result?).self) { group in
+            for (index, window) in windows.enumerated() {
+                group.addTask {
+                    do {
+                        return (index, try await fetchChart(symbol: symbol, interval: name, period: window))
+                    } catch MarketDataError.http(let status, _) where lenient && (400..<500).contains(status) && status != 429 {
+                        return (index, nil)
+                    } catch MarketDataError.noData where lenient {
+                        return (index, nil)
+                    }
+                }
+            }
+            var collected: [(Int, YahooChartResponse.Result?)] = []
+            for try await item in group { collected.append(item) }
+            return collected.sorted { $0.0 < $1.0 }.compactMap(\.1)
+        }
+        guard let meta = results.first?.meta else { return ([], nil) }
+        var raw: [Candle] = []
+        for result in results { raw.append(contentsOf: Self.candles(from: result)) }
+        raw.sort { $0.time < $1.time }
+        return (CandleProcessing.normalize(raw, timeframe: interval, timeZone: meta.timeZone), meta)
     }
 
     public func quotes(symbols: [String]) -> AsyncStream<[String: Quote]> {
@@ -179,14 +233,6 @@ public struct YahooFinanceProvider: MarketDataProvider {
         return candles
     }
 
-    static func process(_ raw: [Candle], plan: Plan, timeframe: Timeframe, timeZone: TimeZone) -> [Candle] {
-        if let hours = plan.aggregateHours {
-            let hourly = CandleProcessing.normalize(raw, timeframe: .h1, timeZone: timeZone)
-            return CandleProcessing.aggregate(hourly, hours: hours, timeZone: timeZone)
-        }
-        return CandleProcessing.normalize(raw, timeframe: timeframe, timeZone: timeZone)
-    }
-
     private static func value(_ array: [Double?]?, _ index: Int) -> Double? {
         guard let array, index < array.count else { return nil }
         return array[index]
@@ -223,9 +269,25 @@ struct YahooChartResponse: Decodable {
         let regularMarketTime: Double?
         let chartPreviousClose: Double?
         let previousClose: Double?
+        let currentTradingPeriod: TradingPeriods?
+
+        struct TradingPeriods: Decodable {
+            struct Period: Decodable {
+                let start: Double
+            }
+            let regular: Period?
+        }
 
         var timeZone: TimeZone {
             exchangeTimezoneName.flatMap(TimeZone.init(identifier:)) ?? .gmt
+        }
+
+        /// Regular session opening, in seconds after local midnight (9:30 → 34 200).
+        var sessionStart: TimeInterval {
+            guard let start = currentTradingPeriod?.regular?.start else { return 0 }
+            let offset = TimeInterval(timeZone.secondsFromGMT(for: Date(timeIntervalSince1970: start)))
+            let local = (start + offset).truncatingRemainder(dividingBy: 86_400)
+            return local < 0 ? local + 86_400 : local
         }
     }
 

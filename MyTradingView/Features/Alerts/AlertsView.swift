@@ -10,6 +10,8 @@ struct AlertsView: View {
     enum AlertRoute: Hashable {
         case new
         case edit(UUID)
+        case newTrend
+        case editTrend(UUID)
     }
 
     var body: some View {
@@ -32,7 +34,35 @@ struct AlertsView: View {
                         }
                     }
                 } header: {
-                    Text("Actives")
+                    Text("Prix")
+                }
+
+                Section {
+                    if center.trendAlerts.isEmpty {
+                        Text("Aucune alerte de zone. Choisis une couleur Trend à surveiller sur l'unité de temps de ton choix.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(center.trendAlerts.sorted { ($0.isActive ? 0 : 1, $1.createdAt) < ($1.isActive ? 0 : 1, $0.createdAt) }) { alert in
+                        NavigationLink(value: AlertRoute.editTrend(alert.id)) {
+                            TrendAlertRow(alert: alert,
+                                          snapshot: center.zoneSnapshots[AlertCenter.feedKey(alert.instrument, alert.timeframe)])
+                        }
+                        .swipeActions {
+                            Button("Supprimer", systemImage: "trash", role: .destructive) { center.removeTrendAlert(alert.id) }
+                            if !alert.isActive {
+                                Button("Réactiver", systemImage: "arrow.clockwise") { center.rearmTrendAlert(alert.id) }
+                                    .tint(.accentColor)
+                            }
+                        }
+                        .contextMenu {
+                            if !alert.isActive {
+                                Button("Réactiver", systemImage: "arrow.clockwise") { center.rearmTrendAlert(alert.id) }
+                            }
+                            Button("Supprimer", systemImage: "trash", role: .destructive) { center.removeTrendAlert(alert.id) }
+                        }
+                    }
+                } header: {
+                    Text("Zones Trend")
                 } footer: {
                     Text(Self.footer)
                 }
@@ -66,6 +96,14 @@ struct AlertsView: View {
                     if let alert = center.alert(id) {
                         AlertEditorView(draft: AlertDraft(editing: alert))
                     }
+                case .newTrend:
+                    if let draft = app.makeTrendAlertDraft() {
+                        TrendAlertEditorView(draft: draft)
+                    }
+                case .editTrend(let id):
+                    if let alert = center.trendAlert(id) {
+                        TrendAlertEditorView(draft: TrendAlertDraft(editing: alert))
+                    }
                 }
             }
             .toolbar {
@@ -73,13 +111,14 @@ struct AlertsView: View {
                     Button("Fermer") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        path.append(.new)
+                    Menu {
+                        Button("Alerte de prix", systemImage: "bell") { path.append(.new) }
+                        Button("Alerte de zone Trend", systemImage: "square.stack.3d.up") { path.append(.newTrend) }
                     } label: {
                         Label("Nouvelle alerte", systemImage: "plus")
                     }
                     .disabled(app.chart.instrument == nil)
-                    .help("Nouvelle alerte sur le symbole affiché (⌥A)")
+                    .help("Nouvelle alerte sur le symbole affiché")
                 }
             }
         }
@@ -92,7 +131,7 @@ struct AlertsView: View {
 
     private static var footer: String {
         #if os(iOS)
-        return "Les alertes sont vérifiées quand l'app est ouverte ; un franchissement survenu pendant qu'elle était en arrière-plan est signalé dès son retour."
+        return "Les alertes sont vérifiées quand l'app est ouverte. Un franchissement de prix survenu en arrière-plan est signalé dès son retour ; les zones Trend reprennent leur surveillance à ce moment-là."
         #else
         return "Les alertes sont vérifiées tant que l'app tourne, même fenêtre fermée."
         #endif

@@ -20,6 +20,11 @@ struct SettingsView: View {
                         Text(mode.title).tag(mode)
                     }
                 }
+                Picker("Couleurs des bougies", selection: $chart.candlePalette) {
+                    ForEach(CandlePalette.allCases) { palette in
+                        Text(palette.title).tag(palette)
+                    }
+                }
                 Toggle("Afficher le volume", isOn: $chart.showVolume)
             } header: {
                 Text("Graphique")

@@ -14,7 +14,8 @@
 		7A1000000000000000000004 /* MyTradingView.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MyTradingView.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7A1000000000000000000014 /* MyTradingView.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MyTradingView.entitlements; sourceTree = "<group>"; };
 		7A1000000000000000000015 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		7A1000000000000000000016 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };/* End PBXFileReference section */
+		7A1000000000000000000016 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+/* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		7A1000000000000000000005 /* MyTradingView */ = {
@@ -58,7 +59,8 @@
 			isa = PBXGroup;
 			children = (
 				7A1000000000000000000015 /* Info.plist */,
-				7A1000000000000000000014 /* MyTradingView.entitlements */,			);
+				7A1000000000000000000014 /* MyTradingView.entitlements */,
+			);
 			path = Config;
 			sourceTree = "<group>";
 		};

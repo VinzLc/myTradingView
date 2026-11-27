@@ -12,6 +12,7 @@ import TradingCore
 @Observable
 final class AlertCenter {
     static let storageKey = "alerts.v1"
+    static let trendStorageKey = "alerts.trend.v1"
 
     private(set) var alerts: [PriceAlert] {
         didSet {
@@ -20,13 +21,29 @@ final class AlertCenter {
         }
     }
 
+    /// Trend zone alerts (see AlertCenter+Trend.swift).
+    var trendAlerts: [TrendAlert] {
+        didSet {
+            Persistence.save(trendAlerts, forKey: Self.trendStorageKey)
+            refreshFeeds()
+        }
+    }
+    /// Latest bands and bar of each watched instrument / timeframe, keyed like the feeds.
+    var zoneSnapshots: [String: ZoneSnapshot] = [:]
+
     @ObservationIgnored private let hub: QuoteHub
     @ObservationIgnored private var lastPrices: [Instrument.ID: Double] = [:]
     @ObservationIgnored let notifier = AlertNotifier()
+    @ObservationIgnored let providers: ProviderRegistry
+    @ObservationIgnored var feeds: [String: CandleFeed] = [:]
+    @ObservationIgnored var trendStates: [UUID: TrendAlertState] = [:]
+    @ObservationIgnored var feedsActive = false
 
-    init(hub: QuoteHub) {
+    init(hub: QuoteHub, providers: ProviderRegistry) {
         self.hub = hub
+        self.providers = providers
         alerts = Persistence.load([PriceAlert].self, forKey: Self.storageKey) ?? []
+        trendAlerts = Persistence.load([TrendAlert].self, forKey: Self.trendStorageKey) ?? []
         hub.addListener { [weak self] quotes in
             self?.evaluate(quotes)
         }
@@ -123,6 +140,15 @@ final class AlertCenter {
         }
         alerts = updated
     }
+}
+
+/// Bands of the Trend indicator on the last bar of a watched feed.
+struct ZoneSnapshot: Equatable {
+    var bar: Candle
+    var mean: Double
+    var unit: Double
+
+    var level: Int { Trend.level(of: bar.close, mean: mean, unit: unit) }
 }
 
 /// Values edited in the alert form.

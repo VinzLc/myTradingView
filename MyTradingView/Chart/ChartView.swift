@@ -6,6 +6,8 @@ struct ChartView: View {
     let model: ChartModel
     /// Active alerts of the displayed symbol, drawn as dashed levels.
     var alerts: [PriceAlert] = []
+    /// Active Trend zone alerts of the displayed symbol and timeframe.
+    var zoneAlerts: [TrendAlert] = []
     var onCreateAlert: ((Double) -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
@@ -15,10 +17,10 @@ struct ChartView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let theme = ChartTheme.forScheme(colorScheme)
+            let theme = ChartTheme.forScheme(colorScheme).applying(model.candlePalette, scheme: colorScheme)
             let layout = model.layout(for: proxy.size, compact: isCompact)
             let input = model.renderInput(layout: layout, theme: theme, displayScale: displayScale,
-                                          compact: isCompact, alerts: alerts)
+                                          compact: isCompact, alerts: alerts, zoneAlerts: zoneAlerts)
 
             ZStack(alignment: .topLeading) {
                 Canvas(opaque: true) { context, _ in

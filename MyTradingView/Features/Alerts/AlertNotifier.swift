@@ -5,8 +5,8 @@ import UserNotifications
 /// Local notifications for fired alerts (no server, no special capability needed).
 @MainActor
 final class AlertNotifier: NSObject, UNUserNotificationCenterDelegate {
-    /// Opens the chart of an instrument when a notification is tapped.
-    var onOpenInstrument: ((Instrument.ID) -> Void)?
+    /// Opens the chart of an instrument (on a timeframe, for zone alerts) when a notification is tapped.
+    var onOpenInstrument: ((Instrument.ID, Timeframe?) -> Void)?
 
     private var hasRequestedAuthorization = false
 
@@ -25,15 +25,30 @@ final class AlertNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     func send(_ alert: PriceAlert, price: Double) {
         let format = PriceFormat.infer(fromPrice: alert.price, assetClass: alert.instrument.assetClass)
-        let content = UNMutableNotificationContent()
-        content.title = "\(alert.instrument.displaySymbol) · alerte de prix"
         var body = "\(alert.condition.title) \(format.string(alert.price)) — cours : \(format.string(price))"
         if !alert.note.isEmpty { body += "\n\(alert.note)" }
+        post(title: "\(alert.instrument.displaySymbol) · alerte de prix", body: body,
+             instrumentID: alert.instrument.id, timeframe: nil, identifier: alert.id.uuidString)
+    }
+
+    func send(_ alert: TrendAlert, band: Double, price: Double) {
+        let format = PriceFormat.infer(fromPrice: price, assetClass: alert.instrument.assetClass)
+        var body = "Le prix touche la zone \(Trend.title(level: alert.level)) (\(format.string(band))) — cours : \(format.string(price))"
+        if !alert.note.isEmpty { body += "\n\(alert.note)" }
+        post(title: "\(alert.instrument.displaySymbol) · \(alert.timeframe.label) · zone Trend", body: body,
+             instrumentID: alert.instrument.id, timeframe: alert.timeframe,
+             identifier: "\(alert.id.uuidString)-\(Int(Date().timeIntervalSince1970))")
+    }
+
+    private func post(title: String, body: String, instrumentID: String, timeframe: Timeframe?, identifier: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
         content.body = body
         content.sound = .default
-        content.userInfo = ["instrumentID": alert.instrument.id]
-        let request = UNNotificationRequest(identifier: alert.id.uuidString, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        var info: [String: String] = ["instrumentID": instrumentID]
+        if let timeframe { info["timeframe"] = timeframe.label }
+        content.userInfo = info
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
     }
 
     // Show the banner even when the app is in the foreground.
@@ -44,9 +59,11 @@ final class AlertNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
-        guard let instrumentID = response.notification.request.content.userInfo["instrumentID"] as? String else { return }
+        let info = response.notification.request.content.userInfo
+        guard let instrumentID = info["instrumentID"] as? String else { return }
+        let timeframe = (info["timeframe"] as? String).flatMap(Timeframe.init(label:))
         await MainActor.run {
-            self.onOpenInstrument?(instrumentID)
+            self.onOpenInstrument?(instrumentID, timeframe)
         }
     }
 }

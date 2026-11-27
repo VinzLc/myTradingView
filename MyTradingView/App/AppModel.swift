@@ -47,8 +47,11 @@ final class AppModel {
     var isIndicatorsPresented = false
     var isSettingsPresented = false
     var isAlertsPresented = false
+    var isTimeframesPresented = false
     /// Alert being created from the chart (presented as a sheet).
     var alertDraft: AlertDraft?
+    /// Trend zone alert being created from the chart (presented as a sheet).
+    var trendAlertDraft: TrendAlertDraft?
     var indicatorToEdit: UUID?
     var appearance: Appearance {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "app.appearance") }
@@ -60,19 +63,21 @@ final class AppModel {
         let hub = QuoteHub(providers: providers)
         quotes = hub
         watchlist = WatchlistStore(hub: hub)
-        alerts = AlertCenter(hub: hub)
+        alerts = AlertCenter(hub: hub, providers: providers)
         chart = ChartModel(providers: providers)
         search = SymbolSearchModel(providers: providers)
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "app.appearance") ?? "") ?? .dark
         compactColumn = .detail
         selection = (chart.instrument ?? watchlist.items.first)?.id
-        alerts.notifier.onOpenInstrument = { [weak self] id in
-            self?.openInstrument(withID: id)
+        alerts.notifier.onOpenInstrument = { [weak self] id, timeframe in
+            self?.openInstrument(withID: id, timeframe: timeframe)
         }
         cloud.register(WatchlistStore.storageKey) { [weak self] in self?.watchlist.reload() }
         cloud.register(ChartModel.indicatorsStorageKey) { [weak self] in self?.chart.reloadIndicators() }
+        cloud.register(ChartModel.timeframesStorageKey) { [weak self] in self?.chart.reloadFavorites() }
         cloud.register(DrawingStore.storageKey) { [weak self] in self?.chart.reloadDrawings() }
         cloud.register(AlertCenter.storageKey) { [weak self] in self?.alerts.reload() }
+        cloud.register(AlertCenter.trendStorageKey) { [weak self] in self?.alerts.reloadTrendAlerts() }
     }
 
     /// Starts network activity once the UI is on screen.
@@ -86,14 +91,16 @@ final class AppModel {
             compactColumn = .sidebar
         }
         quotes.setActive(true)
+        alerts.setFeedsActive(true)
     }
 
     func setActive(_ active: Bool) {
         chart.setActive(active)
         #if os(iOS)
-        // iOS suspends background apps anyway. On Mac, quotes keep flowing so
-        // that alerts are still checked while the window is hidden or closed.
+        // iOS suspends background apps anyway. On Mac, quotes and zone feeds keep
+        // flowing so that alerts are still checked while the window is hidden or closed.
         quotes.setActive(active)
+        alerts.setFeedsActive(active)
         #endif
     }
 
@@ -110,9 +117,25 @@ final class AppModel {
         alertDraft = makeAlertDraft(price: price)
     }
 
-    func openInstrument(withID id: Instrument.ID) {
-        let known = watchlist.instrument(withID: id) ?? alerts.alerts.first { $0.instrument.id == id }?.instrument
-        if let known { open(known) }
+    func openInstrument(withID id: Instrument.ID, timeframe: Timeframe? = nil) {
+        let known = watchlist.instrument(withID: id)
+            ?? alerts.alerts.first { $0.instrument.id == id }?.instrument
+            ?? alerts.trendAlerts.first { $0.instrument.id == id }?.instrument
+        guard let known else { return }
+        open(known)
+        if let timeframe { chart.setTimeframe(timeframe) }
+    }
+
+    /// Trend zone alert form for the displayed symbol and timeframe, with the chart's Trend settings.
+    func makeTrendAlertDraft(settings: TrendSettings? = nil) -> TrendAlertDraft? {
+        guard let instrument = chart.instrument else { return nil }
+        let chartSettings = chart.indicators.first { $0.kind == .trend }.map(TrendSettings.init)
+        return TrendAlertDraft(instrument: instrument, timeframe: chart.timeframe,
+                               settings: settings ?? chartSettings ?? TrendSettings())
+    }
+
+    func newTrendAlert(settings: TrendSettings? = nil) {
+        trendAlertDraft = makeTrendAlertDraft(settings: settings)
     }
 
     func open(_ instrument: Instrument) {

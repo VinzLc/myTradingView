@@ -136,6 +136,19 @@ public enum TA {
         return rma(trueRange, length)
     }
 
+    /// Trend bands: a simple moving mean and a volatility unit (EMA of the absolute
+    /// distance between price and mean). Band k is `mean ± k × unit`.
+    public static func trendBands(_ source: [Double], meanLength: Int, deviationLength: Int, multiplier: Double) -> (mean: [Double], unit: [Double]) {
+        let mean = sma(source, meanLength)
+        var distance = [Double](repeating: .nan, count: source.count)
+        for i in source.indices where mean[i].isFinite {
+            distance[i] = abs(source[i] - mean[i])
+        }
+        var unit = ema(distance, deviationLength)
+        for i in unit.indices { unit[i] *= multiplier }
+        return (mean, unit)
+    }
+
     /// Session VWAP, reset at the start of each day in the given time zone.
     public static func vwap(_ candles: [Candle], timeZone: TimeZone) -> [Double] {
         let calendar = Calendar.exchange(timeZone)

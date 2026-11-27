@@ -5,20 +5,31 @@ import Foundation
 public protocol MarketDataProvider: Sendable {
     var source: DataSource { get }
 
-    /// Most recent candles, for the initial chart load.
-    func candles(symbol: String, timeframe: Timeframe) async throws -> CandleSeries
+    /// Intervals served natively. Other timeframes are built from them (see `TimeframePlan`).
+    var nativeIntervals: [Timeframe] { get }
 
-    /// Candles strictly older than `date`. An empty array means history is exhausted.
-    func candles(symbol: String, timeframe: Timeframe, before date: Date) async throws -> [Candle]
+    /// Most recent candles at a native interval — about `count` of them when the source has them.
+    func candles(symbol: String, interval: Timeframe, count: Int) async throws -> CandleSeries
 
-    /// Live updates. Each element is a time-sorted batch meant to replace / extend
-    /// the tail of the series (see `Array<Candle>.mergeTail`).
-    func liveCandles(symbol: String, timeframe: Timeframe) -> AsyncStream<[Candle]>
+    /// Candles at a native interval strictly older than `date`, about `count` of them.
+    /// An empty array means history is exhausted.
+    func candles(symbol: String, interval: Timeframe, before date: Date, count: Int) async throws -> [Candle]
+
+    /// Live updates at a native interval. Each element is a time-sorted batch meant to
+    /// replace / extend the tail of the series (see `Array<Candle>.mergeTail`).
+    func liveCandles(symbol: String, interval: Timeframe) -> AsyncStream<[Candle]>
 
     /// Watchlist quotes keyed by provider symbol (pushed or polled).
     func quotes(symbols: [String]) -> AsyncStream<[String: Quote]>
 
     func search(_ query: String) async throws -> [Instrument]
+}
+
+public extension MarketDataProvider {
+    /// How this source serves a (possibly custom) timeframe.
+    func plan(for timeframe: Timeframe) -> TimeframePlan {
+        TimeframePlan(target: timeframe, native: nativeIntervals)
+    }
 }
 
 /// Holds one instance of each provider.

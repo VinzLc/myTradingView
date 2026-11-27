@@ -39,7 +39,8 @@ struct ChartGeometry {
                 high = max(high, closesOnly ? c.close : c.high)
             }
             for overlay in overlays {
-                for line in overlay.result.lines {
+                for (index, line) in overlay.result.lines.enumerated()
+                where !overlay.result.excludedFromAutoScale.contains(index) {
                     for i in range where i < line.values.count {
                         let v = line.values[i]
                         if v.isFinite {

@@ -22,12 +22,17 @@ public struct CandleSeries: Sendable {
     /// Number of decimals advertised by the provider, if any.
     public var pricePrecision: Int?
     public var currency: String?
+    /// Session opening time, in seconds after local midnight (0 for 24/7 markets).
+    /// Custom intraday timeframes are anchored on it.
+    public var sessionStart: TimeInterval
 
-    public init(candles: [Candle], timeZone: TimeZone, pricePrecision: Int? = nil, currency: String? = nil) {
+    public init(candles: [Candle], timeZone: TimeZone, pricePrecision: Int? = nil, currency: String? = nil,
+                sessionStart: TimeInterval = 0) {
         self.candles = candles
         self.timeZone = timeZone
         self.pricePrecision = pricePrecision
         self.currency = currency
+        self.sessionStart = sessionStart
     }
 }
 

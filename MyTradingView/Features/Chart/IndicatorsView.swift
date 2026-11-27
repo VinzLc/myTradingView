@@ -119,6 +119,33 @@ struct IndicatorEditor: View {
     @ViewBuilder
     private func parameters(_ config: IndicatorConfig) -> some View {
         switch config.kind {
+        case .trend:
+            Section {
+                IntegerField("Moyenne (période)", value: binding(\.length, fallback: config), range: 2...500)
+                IntegerField("Écart lissé (EMA)", value: binding(\.length2, fallback: config), range: 1...500)
+                Stepper(value: binding(\.multiplier, fallback: config), in: 0.1...5, step: 0.05) {
+                    LabeledContent("Largeur des bandes", value: "×\(String(format: "%g", config.multiplier))")
+                }
+            } header: {
+                Text("Zones colorées")
+            } footer: {
+                Text("Bande k = moyenne ± k × écart (k = 1 à 4). Chaque couleur est une zone d'extension : jaune → rouge au-dessus, vert → cyan en dessous.")
+            }
+            Section {
+                IntegerField("EMA rapide", value: binding(\.length3, fallback: config), range: 1...200)
+                IntegerField("EMA lente", value: binding(\.length4, fallback: config), range: 1...400)
+            } header: {
+                Text("Ruban de tendance")
+            } footer: {
+                Text("Bleu quand l'EMA rapide est au-dessus de la lente, rouge sinon.")
+            }
+            Section {
+                Button {
+                    app.newTrendAlert(settings: TrendSettings(config))
+                } label: {
+                    Label("Créer une alerte sur une zone…", systemImage: "bell.badge")
+                }
+            }
         case .sma, .ema, .rsi, .atr:
             Section("Paramètres") {
                 IntegerField("Période", value: binding(\.length, fallback: config), range: 1...500)

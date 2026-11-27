@@ -77,19 +77,30 @@ struct LiveAPITests {
     let providers = ProviderRegistry()
 
     @Test func binanceCandlesHistoryAndSearch() async throws {
-        let series = try await providers.binance.candles(symbol: "BTCUSDT", timeframe: .h1)
+        let series = try await providers.binance.candles(symbol: "BTCUSDT", interval: .h1, count: 1000)
         #expect(series.candles.count == 1000)
         #expect(series.pricePrecision == 2)
-        let older = try await providers.binance.candles(symbol: "BTCUSDT", timeframe: .h1, before: series.candles[0].date)
+        let older = try await providers.binance.candles(symbol: "BTCUSDT", interval: .h1, before: series.candles[0].date, count: 1000)
         #expect(older.count == 1000)
         #expect(older.last!.time < series.candles[0].time)
         let results = try await providers.binance.search("eth")
         #expect(results.first?.symbol == "ETHUSDT")
     }
 
+    @Test func binanceCustomTimeframeFromParallelPages() async throws {
+        let plan = providers.binance.plan(for: Timeframe(83, .minute))
+        let series = try await providers.binance.candles(symbol: "BTCUSDT", interval: plan.base, count: 120 * plan.factor)
+        let times = series.candles.map(\.time)
+        #expect(times == times.sorted())
+        #expect(Set(times).count == times.count)
+        #expect(zip(times, times.dropFirst()).allSatisfy { $1 - $0 == 60 }) // contiguous 1-minute bars
+        let bars = plan.aggregate(series.candles, timeZone: series.timeZone, sessionStart: series.sessionStart)
+        #expect(bars.count >= 118)
+    }
+
     @Test func binanceStreams() async throws {
         var updates = 0
-        for await batch in providers.binance.liveCandles(symbol: "BTCUSDT", timeframe: .m1) {
+        for await batch in providers.binance.liveCandles(symbol: "BTCUSDT", interval: .m1) {
             #expect(!batch.isEmpty)
             updates += 1
             if updates == 3 { break } // REST catch-up + 2 WebSocket updates
@@ -101,14 +112,18 @@ struct LiveAPITests {
         }
     }
 
-    @Test(arguments: [Timeframe.m5, .h4, .d1, .w1])
-    func yahooCandles(timeframe: Timeframe) async throws {
-        let series = try await providers.yahoo.candles(symbol: "AAPL", timeframe: timeframe)
-        #expect(series.candles.count > 50)
+    @Test(arguments: ["5m", "4h", "D", "W", "184m", "3D"])
+    func yahooCandles(label: String) async throws {
+        let timeframe = Timeframe(label: label)!
+        let plan = providers.yahoo.plan(for: timeframe)
+        let series = try await providers.yahoo.candles(symbol: "AAPL", interval: plan.base, count: 200 * plan.factor)
         #expect(series.timeZone.identifier == "America/New_York")
-        let times = series.candles.map(\.time)
+        #expect(series.sessionStart == 9.5 * 3_600)
+        let bars = plan.aggregate(series.candles, timeZone: series.timeZone, sessionStart: series.sessionStart)
+        #expect(bars.count > 40)
+        let times = bars.map(\.time)
         #expect(times == times.sorted())
-        let older = try await providers.yahoo.candles(symbol: "AAPL", timeframe: timeframe, before: series.candles[0].date)
+        let older = try await providers.yahoo.candles(symbol: "AAPL", interval: plan.base, before: series.candles[0].date, count: 200 * plan.factor)
         #expect(older.allSatisfy { $0.time < series.candles[0].time })
     }
 

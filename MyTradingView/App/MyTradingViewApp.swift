@@ -43,10 +43,12 @@ struct ChartCommands: Commands {
             Button("Alertes…") { app.isAlertsPresented = true }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
             Divider()
-            ForEach(Array(Timeframe.allCases.enumerated()), id: \.element) { index, timeframe in
+            ForEach(Array(app.chart.favoriteTimeframes.prefix(9).enumerated()), id: \.element) { index, timeframe in
                 Button(timeframe.longLabel) { app.chart.setTimeframe(timeframe) }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
             }
+            Button("Unités de temps…") { app.isTimeframesPresented = true }
+                .keyboardShortcut("u", modifiers: [.command, .option])
             Divider()
             Button("Ligne de tendance") { app.chart.activeTool = .trendLine }
                 .keyboardShortcut("t", modifiers: .option)

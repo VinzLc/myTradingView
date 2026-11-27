@@ -44,6 +44,14 @@ struct RootView: View {
             AlertEditorSheet(draft: draft)
                 .environment(app)
         }
+        .sheet(item: $app.trendAlertDraft) { draft in
+            TrendAlertEditorSheet(draft: draft)
+                .environment(app)
+        }
+        .sheet(isPresented: $app.isTimeframesPresented) {
+            TimeframesView()
+                .environment(app)
+        }
         #if os(iOS)
         .sheet(isPresented: $app.isSettingsPresented) {
             NavigationStack {

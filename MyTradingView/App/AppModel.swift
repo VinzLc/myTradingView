@@ -32,6 +32,7 @@ final class AppModel {
     let alerts: AlertCenter
     let chart: ChartModel
     let search: SymbolSearchModel
+    let cloud = CloudSync()
 
     /// Watchlist row selected in the sidebar.
     var selection: Instrument.ID? {
@@ -68,12 +69,17 @@ final class AppModel {
         alerts.notifier.onOpenInstrument = { [weak self] id in
             self?.openInstrument(withID: id)
         }
+        cloud.register(WatchlistStore.storageKey) { [weak self] in self?.watchlist.reload() }
+        cloud.register(ChartModel.indicatorsStorageKey) { [weak self] in self?.chart.reloadIndicators() }
+        cloud.register(DrawingStore.storageKey) { [weak self] in self?.chart.reloadDrawings() }
+        cloud.register(AlertCenter.storageKey) { [weak self] in self?.alerts.reload() }
     }
 
     /// Starts network activity once the UI is on screen.
     func start() {
         guard !started else { return }
         started = true
+        cloud.start()
         if let instrument = chart.instrument ?? watchlist.items.first {
             chart.show(instrument)
         } else {

@@ -27,6 +27,23 @@ struct SettingsView: View {
                 Text("Les bougies journalières et plus utilisent toujours le calendrier de la place de cotation.")
             }
             Section {
+                LabeledContent("Synchronisation") {
+                    Label(app.cloud.status.title,
+                          systemImage: app.cloud.status == .active ? "checkmark.icloud" : "exclamationmark.icloud")
+                        .foregroundStyle(app.cloud.status == .active ? Color.green : Color.secondary)
+                }
+                if let last = app.cloud.lastActivity {
+                    LabeledContent("Dernier échange", value: last.formatted(date: .omitted, time: .shortened))
+                }
+                if app.cloud.status == .active {
+                    Button("Synchroniser maintenant") { app.cloud.syncNow() }
+                }
+            } header: {
+                Text("iCloud")
+            } footer: {
+                Text(app.cloud.status.detail)
+            }
+            Section {
                 LabeledContent("Crypto", value: "Binance · temps réel")
                 LabeledContent("Actions, indices, forex", value: "Yahoo Finance · ~15 s")
             } header: {

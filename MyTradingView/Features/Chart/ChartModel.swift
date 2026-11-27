@@ -29,12 +29,15 @@ final class ChartModel {
         var colorHex: String
     }
 
+    /// Synced with iCloud.
+    nonisolated static let indicatorsStorageKey = "chart.indicators.v1"
+
     private enum Keys {
         static let instrument = "chart.instrument"
         static let timeframe = "chart.timeframe"
         static let style = "chart.style"
         static let volume = "chart.showVolume"
-        static let indicators = "chart.indicators.v1"
+        static let indicators = ChartModel.indicatorsStorageKey
         static let timeZone = "chart.timeZoneMode"
         static let magnet = "chart.magnet"
     }
@@ -360,6 +363,12 @@ final class ChartModel {
 
     func moveIndicators(from source: IndexSet, to destination: Int) {
         indicators.move(fromOffsets: source, toOffset: destination)
+    }
+
+    /// Re-reads the saved indicators (after an iCloud update).
+    func reloadIndicators() {
+        guard let saved = Persistence.load([IndicatorConfig].self, forKey: Keys.indicators), saved != indicators else { return }
+        indicators = saved
     }
 
     func toggleVisibility(_ id: UUID) {

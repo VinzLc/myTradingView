@@ -13,6 +13,22 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 
 **Indicateurs** — SMA, EMA, Bollinger, VWAP, RSI, MACD, Stochastique, ATR (conventions Pine Script : EMA/RMA amorcées par une SMA, écart-type de population…). Période, couleur et visibilité sont réglables et sauvegardées.
 
+**Dessins** — lignes de tendance, niveaux horizontaux, retracements de Fibonacci
+- Ancrés en temps et en prix : ils restent en place quand on zoome, qu'on charge de l'historique ou qu'on change d'unité de temps
+- Création en glissant d'un point à l'autre, ou en touchant / cliquant deux points ; **aimant** optionnel qui accroche les points aux plus hauts, plus bas, ouvertures et clôtures
+- Sélection, déplacement, poignées pour remodeler, 7 couleurs, prolongement vers la droite, suppression
+- Sur iPhone, un dessin doit d'abord être sélectionné (toucher) pour être déplacé : faire défiler le graphique ne le bouge jamais par accident
+- Sauvegardés par symbole
+
+**Alertes de prix**
+- « croise », « passe au-dessus de », « passe en dessous de », avec une note facultative
+- Création depuis la cloche de la barre d'outils (⌥A sur Mac) ou depuis un niveau horizontal sélectionné
+- Ligne pointillée ambre et étiquette 🔔 sur le graphique ; liste des alertes actives et historique des déclenchées (réactivables)
+- Notification locale, bannière même app ouverte ; la toucher ouvre le graphique concerné
+- Mac : vérifiées tant que l'app tourne, même fenêtre fermée. iPhone : vérifiées app ouverte ; un franchissement survenu pendant que l'app dormait est signalé dès son retour
+
+**Synchro iCloud** — watchlist, indicateurs, dessins et alertes sont partagés entre le Mac et l'iPhone (stockage clé-valeur iCloud). L'état s'affiche dans les Réglages de l'app.
+
 **Marchés**
 - Crypto via **Binance** (sans clé, temps réel)
 - Actions, indices, ETF, forex, futures via **Yahoo Finance** (sans clé)
@@ -32,68 +48,77 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 | Zoomer | molette, pincer, trackpad vertical | pincer |
 | Crosshair | survol du pointeur | appui long, puis glisser |
 | Revenir au présent | double-clic, bouton » | double-tap, bouton » |
+| Dessiner | outil choisi, puis glisser ou deux clics | outil choisi, puis glisser ou deux touchers |
 
-**Raccourcis** (Mac, et iPad / Duo avec clavier) : ⌘K rechercher, ⌘I indicateurs, ⌘1…⌘9 unités de temps, ⌘R recharger, ⌥⌘R revenir aux dernières bougies.
+**Raccourcis** (Mac, et iPad / Duo avec clavier)
+
+| | |
+|---|---|
+| ⌘K | rechercher un symbole |
+| ⌘I | indicateurs |
+| ⌘1 … ⌘9 | unités de temps |
+| ⌥T / ⌥H / ⌥F | ligne de tendance / niveau horizontal / Fibonacci |
+| ⌘⌫ | supprimer le dessin sélectionné |
+| ⌥A / ⇧⌘A | nouvelle alerte / liste des alertes |
+| ⌘R / ⌥⌘R | recharger / revenir aux dernières bougies |
 
 ## Démarrer
 
-1. Installer **Xcode** depuis l'App Store (il n'y a que les Command Line Tools sur ce Mac pour l'instant, et ils ne suffisent pas pour compiler une app iPhone).
-2. Ouvrir `MyTradingView.xcodeproj`.
-3. **Mac** : destination « My Mac » → ▶︎. Signature locale, aucun compte développeur requis.
-4. **iPhone Duo** : cible *MyTradingView* → *Signing & Capabilities* → choisir ton *Team* (un compte Apple gratuit suffit pour ton propre appareil). Brancher l'iPhone, activer le mode développeur (Réglages → Confidentialité et sécurité), puis ▶︎.
-5. Pour tester la disposition dépliée sans l'appareil : simulateur iPad mini. Pour la disposition pliée : n'importe quel simulateur iPhone.
+1. Ouvrir `MyTradingView.xcodeproj` dans Xcode.
+2. L'équipe de signature (*Signing & Capabilities → Team*) doit être celle de ton compte Apple Developer : elle est nécessaire sur Mac comme sur iPhone, car iCloud exige une signature « Apple Development ».
+3. **Mac** : destination « My Mac » → ▶︎.
+4. **iPhone Duo** : brancher l'iPhone, mode développeur activé (Réglages → Confidentialité et sécurité), puis ▶︎.
+5. Au premier lancement, accepter les notifications (demandé à la création de la première alerte).
+
+**iCloud** : au premier build, Xcode ajoute automatiquement la capability iCloud (stockage clé-valeur) à l'identifiant de l'app. Si Xcode affiche malgré tout une erreur de signature liée à iCloud : *Signing & Capabilities → + Capability → iCloud*, cocher *Key-value storage*, puis relancer. Pour démarrer la synchro, lance d'abord l'app sur l'appareil qui a tes données (le Mac, par exemple) : il les envoie dans iCloud, puis l'autre appareil les récupère.
 
 ## Architecture
 
 ```
 MyTradingView/              App SwiftUI (une seule cible Mac + iOS)
-  App/                      Point d'entrée, état racine (AppModel), navigation adaptative
-  Chart/                    Moteur de graphique : rendu Canvas, gestes, légendes, thème
-  Features/                 Écrans : Chart, Watchlist, Search, Settings
-  Support/                  Couleurs, persistance (UserDefaults), formats de date
+  App/                      Point d'entrée, état racine (AppModel), navigation adaptative,
+                            QuoteHub (cotations en direct partagées)
+  Chart/                    Moteur de graphique : rendu Canvas, géométrie, gestes, légendes,
+                            contrôles de dessin, thème
+  Features/                 Écrans : Chart (+ dessins, indicateurs), Watchlist, Alerts, Search, Settings
+  Support/                  Persistance (UserDefaults), synchro iCloud, couleurs, formats de date
 Packages/TradingCore/       Package Swift sans UI, testable en ligne de commande
   Models/                   Candle, Timeframe, Instrument, Quote
   Data/                     Fournisseurs Binance et Yahoo (REST + WebSocket), traitement des bougies
   Indicators/               Calculs d'analyse technique + moteur d'indicateurs
-  Chart/                    Viewport (zoom / défilement), graduations, repères temporels, formats de prix
-Config/                     Info.plist (120 Hz), entitlements macOS (sandbox + réseau sortant)
+  Drawings/                 Dessins ancrés en temps / prix, niveaux de Fibonacci
+  Alerts/                   Alertes de prix et détection des franchissements
+  Chart/                    Viewport (zoom / défilement), correspondance temps ↔ barre,
+                            graduations, repères temporels, formats de prix
+Config/                     Info.plist (120 Hz), entitlements (sandbox macOS, iCloud)
 ```
 
 - **Ajouter une source de données** (Polygon, Alpaca, Twelve Data…) : implémenter le protocole `MarketDataProvider` dans `TradingCore/Data`, puis l'enregistrer dans `ProviderRegistry` et `DataSource`.
 - **Ajouter un indicateur** : un cas dans `IndicatorKind`, son calcul dans `TA`, sa sortie dans `IndicatorEngine.compute`, et ses paramètres dans `IndicatorEditor`.
+- **Ajouter un outil de dessin** : un cas dans `DrawingKind`, sa forme dans `DrawingShapes` (dessin + détection du toucher) et son rendu dans `ChartRenderer.draw(_:in:selected:)`.
 
 ## Tests
 
-Le cœur (`TradingCore`) a 40 tests : indicateurs, traitement des bougies, maths du graphique, décodage des API, et des tests « live » qui interrogent les vraies API.
+Le cœur (`TradingCore`) a 54 tests : indicateurs, traitement des bougies, maths du graphique, dessins, alertes, décodage des API, et des tests « live » qui interrogent les vraies API.
 
 ```sh
 cd Packages/TradingCore
-swift test                    # avec Xcode installé
+swift test                    # tests hors réseau
 LIVE_TESTS=1 swift test       # + appels réels Binance / Yahoo
-```
-
-Avec les Command Line Tools seuls, il faut indiquer où se trouve Swift Testing :
-
-```sh
-CLT=/Library/Developer/CommandLineTools
-swift test -Xswiftc -F -Xswiftc $CLT/Library/Developer/Frameworks \
-  -Xswiftc -plugin-path -Xswiftc $CLT/usr/lib/swift/host/plugins/testing \
-  -Xlinker -rpath -Xlinker $CLT/Library/Developer/Frameworks \
-  -Xlinker -rpath -Xlinker $CLT/Library/Developer/usr/lib
 ```
 
 ## À savoir
 
 - **Yahoo Finance** est une API non officielle et gratuite, adaptée à un usage personnel. Les cours peuvent être différés selon la place de cotation. L'historique intraday est limité par Yahoo : environ 30 jours en 1m, 60 jours de 5m à 30m, 2 ans en 1h et 4h.
 - **Binance** : seulement les paires spot, via les points d'accès publics de données de marché.
+- **Synchro** : en cas de modifications simultanées sur les deux appareils, la plus récente l'emporte (comportement du stockage clé-valeur iCloud).
 - « TradingView » est une marque déposée : il faudra renommer l'app si elle est un jour distribuée.
 
 ## Prochaines étapes possibles
 
-1. Outils de dessin (lignes de tendance, niveaux horizontaux, Fibonacci), sauvegardés par symbole
-2. Alertes de prix avec notifications
-3. Synchronisation iCloud de la watchlist et des indicateurs entre le Mac et l'iPhone
+1. Autres outils de dessin : rectangles, canaux parallèles, textes, mesure
+2. Alertes sur indicateurs (RSI > 70, croisement de moyennes…) et alertes vérifiées en arrière-plan sur iPhone
+3. Plusieurs graphiques côte à côte (Mac, iPhone Duo déplié)
 4. Échelle logarithmique ou en %, déplacement vertical, comparaison de symboles
-5. Plusieurs graphiques côte à côte (Mac, iPhone Duo déplié)
-6. Widgets et Live Activities
-7. Source de données pro avec clé API stockée dans le trousseau
+5. Widgets et Live Activities
+6. Source de données pro avec clé API stockée dans le trousseau

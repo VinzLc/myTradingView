@@ -27,7 +27,7 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 - Notification locale, bannière même app ouverte ; la toucher ouvre le graphique concerné
 - Mac : vérifiées tant que l'app tourne, même fenêtre fermée. iPhone : vérifiées app ouverte ; un franchissement survenu pendant que l'app dormait est signalé dès son retour
 
-**Synchro iCloud** — watchlist, indicateurs, dessins et alertes sont partagés entre le Mac et l'iPhone (stockage clé-valeur iCloud). L'état s'affiche dans les Réglages de l'app.
+**Synchro iCloud** (prête, désactivée) — partage de la watchlist, des indicateurs, des dessins et des alertes entre le Mac et l'iPhone via le stockage clé-valeur iCloud. Apple réserve la capability iCloud au programme Apple Developer **payant** : avec une équipe personnelle (gratuite), la synchro reste inactive et les Réglages de l'app affichent « Indisponible ». Voir « Activer iCloud » plus bas.
 
 **Marchés**
 - Crypto via **Binance** (sans clé, temps réel)
@@ -65,12 +65,23 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 ## Démarrer
 
 1. Ouvrir `MyTradingView.xcodeproj` dans Xcode.
-2. L'équipe de signature (*Signing & Capabilities → Team*) doit être celle de ton compte Apple Developer : elle est nécessaire sur Mac comme sur iPhone, car iCloud exige une signature « Apple Development ».
-3. **Mac** : destination « My Mac » → ▶︎.
-4. **iPhone Duo** : brancher l'iPhone, mode développeur activé (Réglages → Confidentialité et sécurité), puis ▶︎.
-5. Au premier lancement, accepter les notifications (demandé à la création de la première alerte).
+2. **Mac** : destination « My Mac » → ▶︎ (signature locale, aucun compte requis).
+3. **iPhone Duo** : *Signing & Capabilities → Team* = ton compte Apple ; brancher l'iPhone, activer le mode développeur (Réglages → Confidentialité et sécurité → Mode développeur), puis ▶︎. Avec une équipe personnelle, si l'app refuse un jour de s'ouvrir, relance-la depuis Xcode pour renouveler sa signature.
+4. Accepter les notifications (demandé à la création de la première alerte).
 
-**iCloud** : au premier build, Xcode ajoute automatiquement la capability iCloud (stockage clé-valeur) à l'identifiant de l'app. Si Xcode affiche malgré tout une erreur de signature liée à iCloud : *Signing & Capabilities → + Capability → iCloud*, cocher *Key-value storage*, puis relancer. Pour démarrer la synchro, lance d'abord l'app sur l'appareil qui a tes données (le Mac, par exemple) : il les envoie dans iCloud, puis l'autre appareil les récupère.
+En ligne de commande, sans ouvrir Xcode (iPhone branché et déverrouillé) :
+
+```sh
+xcodebuild -project MyTradingView.xcodeproj -scheme MyTradingView \
+  -destination 'generic/platform=iOS' -derivedDataPath build -allowProvisioningUpdates build
+xcrun devicectl device install app --device <UDID> build/Build/Products/Debug-iphoneos/MyTradingView.app
+```
+
+### Activer iCloud (programme Apple Developer payant)
+
+1. Dans Xcode, *Signing & Capabilities* : choisir l'équipe du programme payant, puis *+ Capability → iCloud* et cocher **Key-value storage** (à faire pour iOS et macOS).
+2. Sur Mac, *Signing Certificate* : remplacer « Sign to Run Locally » par **Development**.
+3. Lancer d'abord l'app sur l'appareil qui a tes données (le Mac, par exemple) : il les envoie dans iCloud, puis l'autre appareil les récupère.
 
 ## Architecture
 

@@ -1,0 +1,167 @@
+import SwiftUI
+import TradingCore
+
+/// Detail column: the chart with its toolbar. The toolbar sits on top on wide
+/// layouts (Mac, iPad, unfolded iPhone Duo) and at the bottom — within thumb
+/// reach — on narrow ones (iPhone, folded iPhone Duo).
+struct ChartScreen: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.isCompactLayout) private var isCompact
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let chart = app.chart
+        VStack(spacing: 0) {
+            if !isCompact {
+                ChartToolbar(compact: false)
+                Divider()
+            }
+            ChartView(model: chart)
+            if isCompact {
+                Divider()
+                ChartToolbar(compact: true)
+            }
+        }
+        .background(ChartTheme.forScheme(colorScheme).background)
+        .navigationTitle(chart.instrument?.displaySymbol ?? "Graphique")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            #if os(iOS)
+            ToolbarItem(placement: .principal) {
+                Button {
+                    app.isSearchPresented = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(chart.instrument?.displaySymbol ?? "Symbole").font(.headline)
+                        Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            #endif
+            if let instrument = chart.instrument {
+                ToolbarItem(placement: .primaryAction) {
+                    let inWatchlist = app.watchlist.contains(instrument)
+                    Button {
+                        app.watchlist.toggle(instrument)
+                    } label: {
+                        Label(inWatchlist ? "Retirer de la watchlist" : "Ajouter à la watchlist",
+                              systemImage: inWatchlist ? "star.fill" : "star")
+                    }
+                    .help(inWatchlist ? "Retirer de la watchlist" : "Ajouter à la watchlist")
+                }
+            }
+        }
+    }
+}
+
+struct ChartToolbar: View {
+    @Environment(AppModel.self) private var app
+    let compact: Bool
+
+    var body: some View {
+        @Bindable var chart = app.chart
+        HStack(spacing: 6) {
+            // On iOS the navigation bar title ("BTCUSDT ⌄") already opens the search.
+            #if os(macOS)
+            Button {
+                app.isSearchPresented = true
+            } label: {
+                Label(chart.instrument?.displaySymbol ?? "Symbole", systemImage: "magnifyingglass")
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Rechercher un symbole (⌘K)")
+            separator
+            #endif
+
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 2) {
+                        ForEach(Timeframe.allCases) { timeframe in
+                            Button(timeframe.label) { chart.setTimeframe(timeframe) }
+                                .buttonStyle(ChipButtonStyle(isSelected: timeframe == chart.timeframe, compact: compact))
+                                .help(timeframe.longLabel)
+                                .id(timeframe)
+                        }
+                    }
+                    .padding(.horizontal, 2)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .onAppear { proxy.scrollTo(chart.timeframe, anchor: .center) }
+                .onChange(of: chart.timeframe) { _, timeframe in
+                    withAnimation { proxy.scrollTo(timeframe, anchor: .center) }
+                }
+            }
+
+            separator
+
+            Menu {
+                Picker("Type de graphique", selection: $chart.style) {
+                    ForEach(ChartStyle.allCases) { style in
+                        Label(style.title, systemImage: style.systemImage).tag(style)
+                    }
+                }
+                .pickerStyle(.inline)
+                Divider()
+                Toggle("Volume", isOn: $chart.showVolume)
+            } label: {
+                Image(systemName: chart.style.systemImage)
+                    .font(.system(size: 14))
+                    .frame(width: 32, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Type de graphique")
+
+            Button {
+                app.isIndicatorsPresented = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "function")
+                    #if os(macOS)
+                    Text("Indicateurs")
+                    #endif
+                }
+                .font(.system(size: 13, weight: .medium))
+                .padding(.horizontal, 6)
+                .frame(minWidth: 32, minHeight: 30)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Indicateurs (⌘I)")
+        }
+        .padding(.horizontal, 8)
+        .frame(height: compact ? 48 : 40)
+        .background(.bar)
+    }
+
+    private var separator: some View {
+        Divider().frame(height: 20)
+    }
+}
+
+struct ChipButtonStyle: ButtonStyle {
+    var isSelected: Bool
+    var compact: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: isSelected ? .semibold : .regular).monospacedDigit())
+            .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.8))
+            .padding(.horizontal, 8)
+            .frame(minWidth: compact ? 38 : 34, minHeight: compact ? 34 : 28)
+            .background(
+                Capsule().fill(isSelected ? Color.accentColor : Color.primary.opacity(configuration.isPressed ? 0.12 : 0))
+            )
+            .contentShape(Capsule())
+    }
+}

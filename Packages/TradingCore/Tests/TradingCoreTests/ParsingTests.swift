@@ -1,0 +1,122 @@
+import Foundation
+import Testing
+@testable import TradingCore
+
+@Suite("Parsing")
+struct ParsingTests {
+    @Test func binanceKlines() throws {
+        let json = """
+        [[1795806000000,"59913.05000000","60047.24000000","59832.00000000","59910.33000000","326.87836000",1795809599999,"19592732.55978440",96612,"158.09411000","9475517.45317840","0"]]
+        """
+        let rows = try JSONDecoder().decode([BinanceKline].self, from: Data(json.utf8))
+        #expect(rows.count == 1)
+        #expect(rows[0].candle.time == 1_795_806_000)
+        #expect(rows[0].candle.high == 60_047.24)
+        #expect(rows[0].candle.volume == 326.87836)
+    }
+
+    @Test func binanceStreamEvents() throws {
+        let kline = """
+        {"e":"kline","E":1672515782136,"s":"BTCUSDT","k":{"t":1672515780000,"T":1672515839999,"s":"BTCUSDT","i":"1m","o":"0.0010","c":"0.0020","h":"0.0025","l":"0.0015","v":"1000","x":false}}
+        """
+        let event = try JSONDecoder().decode(BinanceKlineEvent.self, from: Data(kline.utf8))
+        #expect(event.k.candle.close == 0.002)
+        #expect(event.k.candle.time == 1_672_515_780)
+
+        let ticker = """
+        {"stream":"btcusdt@miniTicker","data":{"e":"24hrMiniTicker","E":1672515782136,"s":"BTCUSDT","c":"110","o":"100","h":"120","l":"90","v":"1","q":"1"}}
+        """
+        let message = try JSONDecoder().decode(BinanceStreamMessage<BinanceMiniTicker>.self, from: Data(ticker.utf8))
+        #expect(message.data.quote?.price == 110)
+        #expect(abs((message.data.quote?.changePercent ?? 0) - 10) < 1e-9)
+    }
+
+    @Test func tickSizeDecimals() {
+        #expect(BinanceProvider.decimals(fromTickSize: "0.01000000") == 2)
+        #expect(BinanceProvider.decimals(fromTickSize: "1.00000000") == 0)
+        #expect(BinanceProvider.decimals(fromTickSize: "0.00000001") == 8)
+    }
+
+    @Test func yahooChartWithNulls() throws {
+        let json = """
+        {"chart":{"result":[{"meta":{"currency":"USD","symbol":"AAPL","exchangeTimezoneName":"America/New_York","priceHint":2,"regularMarketPrice":358.54},
+        "timestamp":[1795185000,1795444200,1795530600],
+        "indicators":{"quote":[{"open":[352.87,null,348.06],"high":[354.34,null,354.4],"low":[340.56,null,345.88],"close":[342.56,null,354.07],"volume":[80692500,null,41270400]}]}}],"error":null}}
+        """
+        let response = try JSONDecoder().decode(YahooChartResponse.self, from: Data(json.utf8))
+        let result = try #require(response.chart.result?.first)
+        let candles = YahooFinanceProvider.candles(from: result)
+        #expect(candles.count == 2)
+        #expect(candles[1].close == 354.07)
+        #expect(result.meta.timeZone.identifier == "America/New_York")
+        #expect(result.meta.priceHint == 2)
+    }
+
+    @Test func yahooErrorMessageIsExtracted() {
+        let json = """
+        {"chart":{"result":null,"error":{"code":"Unprocessable Entity","description":"5m data not available."}}}
+        """
+        #expect(HTTPClient.errorMessage(in: Data(json.utf8)) == "5m data not available.")
+    }
+
+    @Test func urlEncoding() {
+        let url = URL.build("https://example.com/a", [("symbols", "[\"BTCUSDT\"]"), ("q", "^FCHI,EURUSD=X")])
+        #expect(url.absoluteString == "https://example.com/a?symbols=%5B%22BTCUSDT%22%5D&q=%5EFCHI%2CEURUSD%3DX")
+    }
+
+    @Test func displaySymbol() {
+        #expect(Instrument(symbol: "^FCHI", name: "CAC 40", source: .yahoo, assetClass: .index).displaySymbol == "FCHI")
+        #expect(Instrument(symbol: "EURUSD=X", name: "EUR/USD", source: .yahoo, assetClass: .forex).displaySymbol == "EURUSD")
+        #expect(Instrument(symbol: "BTCUSDT", name: "BTC", source: .binance, assetClass: .crypto).id == "binance:BTCUSDT")
+    }
+}
+
+/// Hits the real APIs. Run with: `LIVE_TESTS=1 swift test`
+@Suite("Live APIs", .enabled(if: ProcessInfo.processInfo.environment["LIVE_TESTS"] != nil))
+struct LiveAPITests {
+    let providers = ProviderRegistry()
+
+    @Test func binanceCandlesHistoryAndSearch() async throws {
+        let series = try await providers.binance.candles(symbol: "BTCUSDT", timeframe: .h1)
+        #expect(series.candles.count == 1000)
+        #expect(series.pricePrecision == 2)
+        let older = try await providers.binance.candles(symbol: "BTCUSDT", timeframe: .h1, before: series.candles[0].date)
+        #expect(older.count == 1000)
+        #expect(older.last!.time < series.candles[0].time)
+        let results = try await providers.binance.search("eth")
+        #expect(results.first?.symbol == "ETHUSDT")
+    }
+
+    @Test func binanceStreams() async throws {
+        var updates = 0
+        for await batch in providers.binance.liveCandles(symbol: "BTCUSDT", timeframe: .m1) {
+            #expect(!batch.isEmpty)
+            updates += 1
+            if updates == 3 { break } // REST catch-up + 2 WebSocket updates
+        }
+        #expect(updates == 3)
+        for await quotes in providers.binance.quotes(symbols: ["BTCUSDT", "ETHUSDT"]) {
+            #expect(quotes["BTCUSDT"] != nil)
+            break
+        }
+    }
+
+    @Test(arguments: [Timeframe.m5, .h4, .d1, .w1])
+    func yahooCandles(timeframe: Timeframe) async throws {
+        let series = try await providers.yahoo.candles(symbol: "AAPL", timeframe: timeframe)
+        #expect(series.candles.count > 50)
+        #expect(series.timeZone.identifier == "America/New_York")
+        let times = series.candles.map(\.time)
+        #expect(times == times.sorted())
+        let older = try await providers.yahoo.candles(symbol: "AAPL", timeframe: timeframe, before: series.candles[0].date)
+        #expect(older.allSatisfy { $0.time < series.candles[0].time })
+    }
+
+    @Test func yahooQuotesAndSearch() async throws {
+        let quotes = try await providers.yahoo.fetchSpark(symbols: ["AAPL", "^FCHI", "EURUSD=X"])
+        #expect(quotes.count == 3)
+        #expect(quotes["^FCHI"]?.changePercent != nil)
+        let results = try await providers.yahoo.search("lvmh")
+        #expect(results.contains { $0.symbol == "MC.PA" })
+    }
+}

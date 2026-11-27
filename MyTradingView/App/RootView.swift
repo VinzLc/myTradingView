@@ -1,0 +1,64 @@
+import SwiftUI
+
+/// Adaptive layout:
+/// - Mac, iPad, unfolded iPhone Duo (regular width): watchlist sidebar + chart side by side.
+/// - iPhone, folded iPhone Duo (compact width): a stack — chart first, watchlist behind "back".
+/// Folding / unfolding switches between the two without losing state.
+struct RootView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    private var isCompact: Bool {
+        #if os(iOS)
+        return horizontalSizeClass == .compact
+        #else
+        return false
+        #endif
+    }
+
+    var body: some View {
+        @Bindable var app = app
+        NavigationSplitView(preferredCompactColumn: $app.compactColumn) {
+            WatchlistView()
+                .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 380)
+        } detail: {
+            ChartScreen()
+        }
+        .environment(\.isCompactLayout, isCompact)
+        .sheet(isPresented: $app.isSearchPresented) {
+            SymbolSearchView()
+                .environment(app)
+        }
+        .sheet(isPresented: $app.isIndicatorsPresented) {
+            IndicatorsView()
+                .environment(app)
+        }
+        #if os(iOS)
+        .sheet(isPresented: $app.isSettingsPresented) {
+            NavigationStack {
+                SettingsView()
+                    .navigationTitle("Réglages")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("OK") { app.isSettingsPresented = false }
+                        }
+                    }
+            }
+            .environment(app)
+            .presentationDetents([.medium, .large])
+        }
+        #endif
+        .task { app.start() }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active: app.setActive(true)
+            case .background: app.setActive(false)
+            default: break
+            }
+        }
+    }
+}

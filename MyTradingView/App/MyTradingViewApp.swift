@@ -1,0 +1,52 @@
+import SwiftUI
+import TradingCore
+
+@main
+struct MyTradingViewApp: App {
+    @State private var app = AppModel()
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(app)
+                .preferredColorScheme(app.appearance.colorScheme)
+        }
+        .commands { ChartCommands(app: app) }
+        #if os(macOS)
+        .defaultSize(width: 1320, height: 820)
+        #endif
+
+        #if os(macOS)
+        Settings {
+            SettingsView()
+                .environment(app)
+                .frame(width: 480)
+                .preferredColorScheme(app.appearance.colorScheme)
+        }
+        #endif
+    }
+}
+
+/// Menu bar on Mac, keyboard shortcuts on iPad / iPhone Duo with a keyboard.
+struct ChartCommands: Commands {
+    let app: AppModel
+
+    var body: some Commands {
+        CommandMenu("Graphique") {
+            Button("Rechercher un symbole…") { app.isSearchPresented = true }
+                .keyboardShortcut("k")
+            Button("Indicateurs…") { app.isIndicatorsPresented = true }
+                .keyboardShortcut("i")
+            Divider()
+            ForEach(Array(Timeframe.allCases.enumerated()), id: \.element) { index, timeframe in
+                Button(timeframe.longLabel) { app.chart.setTimeframe(timeframe) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+            }
+            Divider()
+            Button("Revenir aux dernières bougies") { app.chart.resetView() }
+                .keyboardShortcut("r", modifiers: [.command, .option])
+            Button("Recharger") { app.chart.reload() }
+                .keyboardShortcut("r")
+        }
+    }
+}

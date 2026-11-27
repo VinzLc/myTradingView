@@ -1,0 +1,144 @@
+import SwiftUI
+import TradingCore
+
+/// Top-left legends: symbol + OHLC of the hovered bar, then one row per indicator
+/// (tap / click a row for visibility, settings, removal).
+struct ChartLegendView: View {
+    let model: ChartModel
+    let layout: ChartLayout
+    let theme: ChartTheme
+
+    var body: some View {
+        let index = model.legendIndex
+        ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: 3) {
+                header(index: index)
+                ForEach(model.overlayIndicators) { config in
+                    IndicatorLegendRow(config: config, values: model.legendValues(for: config, at: index),
+                                       format: model.priceFormat.string, theme: theme)
+                }
+            }
+            .padding(.leading, 8)
+            .padding(.top, 6)
+            .frame(maxWidth: max(0, layout.plotWidth - 12), alignment: .leading)
+
+            ForEach(Array(model.visiblePaneIndicators.enumerated()), id: \.element.id) { i, config in
+                if i < layout.panes.count {
+                    IndicatorLegendRow(config: config, values: model.legendValues(for: config, at: index),
+                                       format: { PriceFormat.format($0, decimals: 2) }, theme: theme)
+                        .padding(.leading, 8)
+                        .offset(y: layout.panes[i].minY + 3)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func header(index: Int?) -> some View {
+        if let instrument = model.instrument {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(instrument.displaySymbol)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.text)
+                    Text("\(model.timeframe.label) · \(instrument.exchange ?? instrument.source.displayName)")
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.secondaryText)
+                    if model.phase == .ready {
+                        Circle()
+                            .fill(instrument.source.isRealtime ? theme.up : Color.orange)
+                            .frame(width: 6, height: 6)
+                            .help(instrument.source.isRealtime ? "Temps réel" : "Actualisé périodiquement")
+                    }
+                }
+                .lineLimit(1)
+                if let index, let candle = model.rawCandle(at: index) {
+                    ohlc(candle, previousClose: model.rawCandle(at: index - 1)?.close)
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func ohlc(_ candle: Candle, previousClose: Double?) -> some View {
+        let format = model.priceFormat
+        let reference = previousClose ?? candle.open
+        let change = candle.close - reference
+        let percent = reference != 0 ? change / reference * 100 : 0
+        let color = change >= 0 ? theme.up : theme.down
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                pair("O", format.string(candle.open), color)
+                pair("H", format.string(candle.high), color)
+                pair("B", format.string(candle.low), color)
+                pair("C", format.string(candle.close), color)
+                Text("\(format.signed(change)) (\(PriceFormat.percent(percent)))").foregroundStyle(color)
+                if candle.volume > 0 {
+                    pair("Vol", PriceFormat.compact(candle.volume), theme.text)
+                }
+            }
+            HStack(spacing: 8) {
+                pair("O", format.string(candle.open), color)
+                pair("C", format.string(candle.close), color)
+                Text(PriceFormat.percent(percent)).foregroundStyle(color)
+            }
+        }
+        .font(.system(size: 11).monospacedDigit())
+        .lineLimit(1)
+    }
+
+    private func pair(_ label: String, _ value: String, _ color: Color) -> some View {
+        HStack(spacing: 3) {
+            Text(label).foregroundStyle(theme.secondaryText)
+            Text(value).foregroundStyle(color)
+        }
+    }
+}
+
+struct IndicatorLegendRow: View {
+    let config: IndicatorConfig
+    let values: [ChartModel.LegendValue]
+    let format: (Double) -> String
+    let theme: ChartTheme
+
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Menu {
+            Button(config.isVisible ? "Masquer" : "Afficher", systemImage: config.isVisible ? "eye.slash" : "eye") {
+                app.chart.toggleVisibility(config.id)
+            }
+            Button("Paramètres…", systemImage: "slider.horizontal.3") {
+                app.editIndicator(config.id)
+            }
+            Divider()
+            Button("Supprimer", systemImage: "trash", role: .destructive) {
+                app.chart.removeIndicator(config.id)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(config.legendTitle)
+                    .foregroundStyle(config.isVisible ? theme.text : theme.secondaryText)
+                if config.isVisible {
+                    ForEach(Array(values.enumerated()), id: \.offset) { _, item in
+                        Text(item.value.isFinite ? format(item.value) : "—")
+                            .foregroundStyle(Color(hex: item.colorHex))
+                    }
+                } else {
+                    Image(systemName: "eye.slash")
+                        .foregroundStyle(theme.secondaryText)
+                }
+            }
+            .font(.system(size: 11, weight: .medium).monospacedDigit())
+            .lineLimit(1)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(theme.background.opacity(0.7), in: RoundedRectangle(cornerRadius: 4))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+}

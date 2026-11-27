@@ -1,0 +1,40 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var app = app
+        @Bindable var chart = app.chart
+        Form {
+            Section("Apparence") {
+                Picker("Thème", selection: $app.appearance) {
+                    ForEach(Appearance.allCases) { appearance in
+                        Text(appearance.title).tag(appearance)
+                    }
+                }
+            }
+            Section {
+                Picker("Fuseau horaire (intraday)", selection: $chart.timeZoneMode) {
+                    ForEach(TimeZoneMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                Toggle("Afficher le volume", isOn: $chart.showVolume)
+            } header: {
+                Text("Graphique")
+            } footer: {
+                Text("Les bougies journalières et plus utilisent toujours le calendrier de la place de cotation.")
+            }
+            Section {
+                LabeledContent("Crypto", value: "Binance · temps réel")
+                LabeledContent("Actions, indices, forex", value: "Yahoo Finance · ~15 s")
+            } header: {
+                Text("Sources de données")
+            } footer: {
+                Text("Données publiques gratuites, à titre indicatif, pour un usage personnel.")
+            }
+        }
+        .formStyle(.grouped)
+    }
+}

@@ -1,0 +1,589 @@
+import SwiftUI
+import TradingCore
+
+/// Everything needed to draw one frame. Built in the view's `body` so that
+/// SwiftUI tracks the observable state the drawing depends on.
+struct ChartRenderInput {
+    var candles: [Candle]
+    var weights: [UInt8]
+    var style: ChartStyle
+    var viewport: ChartViewport
+    var layout: ChartLayout
+    var overlays: [RenderedIndicator]
+    var panes: [RenderedIndicator]
+    var showVolume: Bool
+    var priceFormat: PriceFormat
+    /// Real last price and direction (differs from `candles.last` in Heikin-Ashi mode).
+    var lastPrice: Double?
+    var lastIsUp: Bool
+    var timeframe: Timeframe
+    var dates: ChartDateFormatter
+    var crosshair: CGPoint?
+    var theme: ChartTheme
+    var displayScale: CGFloat
+    var compact: Bool
+}
+
+struct RenderedIndicator {
+    var config: IndicatorConfig
+    var result: IndicatorResult
+}
+
+/// Vertical mapping between values and y coordinates inside one pane.
+struct ValueScale {
+    var rect: CGRect
+    var minValue: Double
+    var maxValue: Double
+    var topInset: CGFloat
+    var bottomInset: CGFloat
+
+    func y(_ value: Double) -> CGFloat {
+        let top = rect.minY + topInset
+        let bottom = rect.maxY - bottomInset
+        guard maxValue > minValue else { return (top + bottom) / 2 }
+        return bottom - CGFloat((value - minValue) / (maxValue - minValue)) * (bottom - top)
+    }
+
+    func value(atY y: CGFloat) -> Double {
+        let top = rect.minY + topInset
+        let bottom = rect.maxY - bottomInset
+        guard bottom > top else { return minValue }
+        return minValue + Double((bottom - y) / (bottom - top)) * (maxValue - minValue)
+    }
+}
+
+/// Pixel-aligned geometry for bodies and wicks so candles stay crisp at any zoom.
+struct BarGeometry {
+    let scale: CGFloat
+    let bodyPixels: Int
+    let wickPixels: Int
+
+    init(spacing: Double, scale: CGFloat) {
+        self.scale = scale
+        let wick = spacing >= 4 ? max(1, Int(scale.rounded(.down))) : 1
+        var body = Int((CGFloat(spacing) * scale * 0.72).rounded(.down))
+        if body < wick { body = wick }
+        if (body - wick) % 2 != 0 { body -= 1 } // same parity → the wick is centered
+        bodyPixels = body
+        wickPixels = wick
+    }
+
+    var bodyWidth: CGFloat { CGFloat(bodyPixels) / scale }
+
+    func body(centerX: CGFloat, top: CGFloat, bottom: CGFloat) -> CGRect {
+        let left = (centerX * scale - CGFloat(bodyPixels) / 2).rounded()
+        let y0 = (min(top, bottom) * scale).rounded()
+        let y1 = max((max(top, bottom) * scale).rounded(), y0 + 1)
+        return CGRect(x: left / scale, y: y0 / scale, width: CGFloat(bodyPixels) / scale, height: (y1 - y0) / scale)
+    }
+
+    func wick(centerX: CGFloat, top: CGFloat, bottom: CGFloat) -> CGRect {
+        let bodyLeft = (centerX * scale - CGFloat(bodyPixels) / 2).rounded()
+        let left = bodyLeft + CGFloat((bodyPixels - wickPixels) / 2)
+        let y0 = (top * scale).rounded()
+        let y1 = max((bottom * scale).rounded(), y0 + 1)
+        return CGRect(x: left / scale, y: y0 / scale, width: CGFloat(wickPixels) / scale, height: (y1 - y0) / scale)
+    }
+}
+
+struct ChartRenderer {
+    let input: ChartRenderInput
+
+    private var theme: ChartTheme { input.theme }
+    private var layout: ChartLayout { input.layout }
+    private var candles: [Candle] { input.candles }
+    private var scale: CGFloat { max(input.displayScale, 1) }
+    private var hairline: CGFloat { 1 / scale }
+    private var lastColor: Color { input.lastIsUp ? theme.up : theme.down }
+
+    private struct TickSet {
+        var values: [Double]
+        var decimals: Int
+    }
+
+    func draw(_ context: inout GraphicsContext) {
+        context.fill(Path(CGRect(origin: .zero, size: layout.size)), with: .color(theme.background))
+        guard layout.plotWidth > 0, layout.main.height > 0,
+              let range = input.viewport.visibleRange(count: candles.count, plotWidth: Double(layout.plotWidth)) else {
+            drawFrame(&context)
+            return
+        }
+        let panes = Array(zip(input.panes, layout.panes))
+        let mainScale = priceScale(for: range)
+        let paneScales = panes.map { paneScale($0.0, rect: $0.1, range: range) }
+        let mainTicks = ticks(low: mainScale.value(atY: layout.main.maxY), high: mainScale.value(atY: layout.main.minY),
+                              height: layout.main.height, minDecimals: input.priceFormat.decimals)
+        let paneTicks = panes.indices.map { paneTickSet(panes[$0].0, scale: paneScales[$0]) }
+        let timeLabels = TimeMarks.selectLabels(in: range, weights: input.weights, minSpacing: input.compact ? 70 : 86) {
+            Double(x($0))
+        }
+
+        drawGrid(&context, mainScale: mainScale, mainTicks: mainTicks, timeLabels: timeLabels)
+
+        var main = context
+        main.clip(to: Path(layout.main))
+        if input.showVolume { drawVolume(&main, range: range) }
+        drawOverlayFills(&main, range: range, scale: mainScale)
+        drawSeries(&main, range: range, scale: mainScale)
+        drawOverlayLines(&main, range: range, scale: mainScale)
+        drawLastPriceLine(&main, scale: mainScale)
+
+        for i in panes.indices {
+            var pane = context
+            pane.clip(to: Path(panes[i].1))
+            drawPane(&pane, indicator: panes[i].0, scale: paneScales[i], range: range)
+        }
+
+        drawFrame(&context)
+        drawPriceAxis(&context, mainScale: mainScale, mainTicks: mainTicks, panes: panes, paneScales: paneScales, paneTicks: paneTicks)
+        drawTimeAxis(&context, labels: timeLabels)
+        drawCrosshair(&context, mainScale: mainScale, paneScales: paneScales)
+    }
+
+    // MARK: Coordinates
+
+    private func x(_ index: Int) -> CGFloat {
+        CGFloat(input.viewport.x(forIndex: Double(index), plotWidth: Double(layout.plotWidth)))
+    }
+
+    /// Hairline coordinate snapped to the center of a device pixel.
+    private func crisp(_ value: CGFloat) -> CGFloat {
+        ((value * scale).rounded(.down) + 0.5) / scale
+    }
+
+    private func extended(_ range: ClosedRange<Int>) -> ClosedRange<Int> {
+        max(0, range.lowerBound - 1)...min(candles.count - 1, range.upperBound + 1)
+    }
+
+    // MARK: Scales
+
+    private func priceScale(for range: ClosedRange<Int>) -> ValueScale {
+        var low = Double.infinity
+        var high = -Double.infinity
+        let closesOnly = input.style == .line || input.style == .area
+        for i in range {
+            let c = candles[i]
+            low = min(low, closesOnly ? c.close : c.low)
+            high = max(high, closesOnly ? c.close : c.high)
+        }
+        for overlay in input.overlays {
+            for line in overlay.result.lines {
+                for i in range where i < line.values.count {
+                    let v = line.values[i]
+                    if v.isFinite {
+                        low = min(low, v)
+                        high = max(high, v)
+                    }
+                }
+            }
+        }
+        (low, high) = Self.padded(low, high)
+        let rect = layout.main
+        return ValueScale(
+            rect: rect,
+            minValue: low,
+            maxValue: high,
+            topInset: max(30, rect.height * 0.1),
+            bottomInset: rect.height * (input.showVolume ? 0.2 : 0.06)
+        )
+    }
+
+    private func paneScale(_ indicator: RenderedIndicator, rect: CGRect, range: ClosedRange<Int>) -> ValueScale {
+        let result = indicator.result
+        if let fixed = result.fixedRange {
+            return ValueScale(rect: rect, minValue: fixed.lowerBound, maxValue: fixed.upperBound, topInset: 20, bottomInset: 6)
+        }
+        var low = Double.infinity
+        var high = -Double.infinity
+        func include(_ values: [Double]) {
+            for i in range where i < values.count {
+                let v = values[i]
+                if v.isFinite {
+                    low = min(low, v)
+                    high = max(high, v)
+                }
+            }
+        }
+        for line in result.lines { include(line.values) }
+        if let histogram = result.histogram {
+            include(histogram)
+            low = min(low, 0)
+            high = max(high, 0)
+        }
+        (low, high) = Self.padded(low, high)
+        return ValueScale(rect: rect, minValue: low, maxValue: high, topInset: 20, bottomInset: 6)
+    }
+
+    static func padded(_ low: Double, _ high: Double) -> (Double, Double) {
+        guard low.isFinite, high.isFinite else { return (0, 1) }
+        if high - low <= max(abs(high), 1e-12) * 1e-9 {
+            let pad = max(abs(high) * 0.01, 1e-8)
+            return (low - pad, high + pad)
+        }
+        return (low, high)
+    }
+
+    private func ticks(low: Double, high: Double, height: CGFloat, minDecimals: Int) -> TickSet {
+        let result = AxisTicks.ticks(min: low, max: high, maxTicks: max(2, Int(height / 46)))
+        return TickSet(values: result.values, decimals: max(minDecimals, AxisTicks.decimals(forStep: result.step)))
+    }
+
+    private func paneTickSet(_ indicator: RenderedIndicator, scale s: ValueScale) -> TickSet {
+        if indicator.result.fixedRange != nil, !indicator.result.levels.isEmpty {
+            return TickSet(values: indicator.result.levels, decimals: 0)
+        }
+        let low = s.value(atY: s.rect.maxY - s.bottomInset)
+        let high = s.value(atY: s.rect.minY + s.topInset)
+        let result = AxisTicks.ticks(min: low, max: high, maxTicks: max(2, Int(s.rect.height / 40)))
+        return TickSet(values: result.values, decimals: AxisTicks.decimals(forStep: result.step))
+    }
+
+    // MARK: Grid & frame
+
+    private func drawGrid(_ context: inout GraphicsContext, mainScale: ValueScale, mainTicks: TickSet, timeLabels: [Int]) {
+        var path = Path()
+        for index in timeLabels {
+            let px = crisp(x(index))
+            path.move(to: CGPoint(x: px, y: 0))
+            path.addLine(to: CGPoint(x: px, y: layout.plotBottom))
+        }
+        for value in mainTicks.values {
+            let py = crisp(mainScale.y(value))
+            guard py > layout.main.minY, py < layout.main.maxY else { continue }
+            path.move(to: CGPoint(x: 0, y: py))
+            path.addLine(to: CGPoint(x: layout.plotWidth, y: py))
+        }
+        context.stroke(path, with: .color(theme.grid), lineWidth: max(hairline, 0.5))
+    }
+
+    private func drawFrame(_ context: inout GraphicsContext) {
+        var path = Path()
+        let axisX = crisp(layout.plotWidth)
+        path.move(to: CGPoint(x: axisX, y: 0))
+        path.addLine(to: CGPoint(x: axisX, y: layout.plotBottom))
+        let bottom = crisp(layout.plotBottom)
+        path.move(to: CGPoint(x: 0, y: bottom))
+        path.addLine(to: CGPoint(x: layout.size.width, y: bottom))
+        for pane in layout.panes {
+            let y = crisp(pane.minY)
+            path.move(to: CGPoint(x: 0, y: y))
+            path.addLine(to: CGPoint(x: layout.size.width, y: y))
+        }
+        context.stroke(path, with: .color(theme.border), lineWidth: hairline)
+    }
+
+    // MARK: Price series
+
+    private func drawVolume(_ context: inout GraphicsContext, range: ClosedRange<Int>) {
+        var maxVolume = 0.0
+        for i in range { maxVolume = max(maxVolume, candles[i].volume) }
+        guard maxVolume > 0 else { return }
+        let rect = layout.main
+        let height = rect.height * 0.16
+        let bars = BarGeometry(spacing: input.viewport.barSpacing, scale: scale)
+        var up = Path()
+        var down = Path()
+        for i in range {
+            let c = candles[i]
+            guard c.volume > 0 else { continue }
+            let h = max(hairline, CGFloat(c.volume / maxVolume) * height)
+            let r = bars.body(centerX: x(i), top: rect.maxY - h, bottom: rect.maxY)
+            if c.isBullish { up.addRect(r) } else { down.addRect(r) }
+        }
+        context.fill(up, with: .color(theme.up.opacity(theme.volumeOpacity)))
+        context.fill(down, with: .color(theme.down.opacity(theme.volumeOpacity)))
+    }
+
+    private func drawSeries(_ context: inout GraphicsContext, range: ClosedRange<Int>, scale s: ValueScale) {
+        switch input.style {
+        case .candles, .heikinAshi: drawCandles(&context, range: range, scale: s)
+        case .bars: drawOHLCBars(&context, range: range, scale: s)
+        case .line: drawLine(&context, range: range, scale: s, area: false)
+        case .area: drawLine(&context, range: range, scale: s, area: true)
+        }
+    }
+
+    private func drawCandles(_ context: inout GraphicsContext, range: ClosedRange<Int>, scale s: ValueScale) {
+        let bars = BarGeometry(spacing: input.viewport.barSpacing, scale: scale)
+        var upBodies = Path(), downBodies = Path(), upWicks = Path(), downWicks = Path()
+        for i in range {
+            let c = candles[i]
+            let cx = x(i)
+            let wick = bars.wick(centerX: cx, top: s.y(c.high), bottom: s.y(c.low))
+            let body = bars.body(centerX: cx, top: s.y(c.open), bottom: s.y(c.close))
+            if c.isBullish {
+                upWicks.addRect(wick)
+                upBodies.addRect(body)
+            } else {
+                downWicks.addRect(wick)
+                downBodies.addRect(body)
+            }
+        }
+        context.fill(upWicks, with: .color(theme.up))
+        context.fill(downWicks, with: .color(theme.down))
+        context.fill(upBodies, with: .color(theme.up))
+        context.fill(downBodies, with: .color(theme.down))
+    }
+
+    private func drawOHLCBars(_ context: inout GraphicsContext, range: ClosedRange<Int>, scale s: ValueScale) {
+        let bars = BarGeometry(spacing: input.viewport.barSpacing, scale: scale)
+        let tick = max(bars.bodyWidth / 2, hairline)
+        var up = Path()
+        var down = Path()
+        for i in range {
+            let c = candles[i]
+            let wick = bars.wick(centerX: x(i), top: s.y(c.high), bottom: s.y(c.low))
+            let t = wick.width
+            let openY = (s.y(c.open) * scale).rounded() / scale
+            let closeY = (s.y(c.close) * scale).rounded() / scale
+            let left = CGRect(x: wick.minX - tick, y: openY - t / 2, width: tick, height: t)
+            let right = CGRect(x: wick.maxX, y: closeY - t / 2, width: tick, height: t)
+            if c.isBullish {
+                up.addRect(wick); up.addRect(left); up.addRect(right)
+            } else {
+                down.addRect(wick); down.addRect(left); down.addRect(right)
+            }
+        }
+        context.fill(up, with: .color(theme.up))
+        context.fill(down, with: .color(theme.down))
+    }
+
+    private func drawLine(_ context: inout GraphicsContext, range: ClosedRange<Int>, scale s: ValueScale, area: Bool) {
+        let span = extended(range)
+        var path = Path()
+        for i in span {
+            let point = CGPoint(x: x(i), y: s.y(candles[i].close))
+            if i == span.lowerBound { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        if area {
+            var fill = path
+            fill.addLine(to: CGPoint(x: x(span.upperBound), y: layout.main.maxY))
+            fill.addLine(to: CGPoint(x: x(span.lowerBound), y: layout.main.maxY))
+            fill.closeSubpath()
+            let gradient = Gradient(colors: [theme.line.opacity(0.16), theme.line.opacity(0.0)])
+            context.fill(fill, with: .linearGradient(gradient, startPoint: CGPoint(x: 0, y: layout.main.minY),
+                                                     endPoint: CGPoint(x: 0, y: layout.main.maxY)))
+        }
+        context.stroke(path, with: .color(theme.line), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+    }
+
+    private func drawLastPriceLine(_ context: inout GraphicsContext, scale s: ValueScale) {
+        guard let price = input.lastPrice else { return }
+        let y = crisp(s.y(price))
+        guard y >= layout.main.minY, y <= layout.main.maxY else { return }
+        var path = Path()
+        path.move(to: CGPoint(x: 0, y: y))
+        path.addLine(to: CGPoint(x: layout.plotWidth, y: y))
+        context.stroke(path, with: .color(lastColor.opacity(0.85)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+    }
+
+    // MARK: Indicators
+
+    private func drawOverlayFills(_ context: inout GraphicsContext, range: ClosedRange<Int>, scale s: ValueScale) {
+        for overlay in input.overlays {
+            let lines = overlay.result.lines
+            guard let fill = overlay.result.fill, fill.upper < lines.count, fill.lower < lines.count else { continue }
+            let upper = lines[fill.upper].values
+            let lower = lines[fill.lower].values
+            var top: [CGPoint] = []
+            var bottom: [CGPoint] = []
+            for i in extended(range) where i < upper.count && i < lower.count && upper[i].isFinite && lower[i].isFinite {
+                top.append(CGPoint(x: x(i), y: s.y(upper[i])))
+                bottom.append(CGPoint(x: x(i), y: s.y(lower[i])))
+            }
+            guard top.count > 1 else { continue }
+            var path = Path()
+            path.addLines(top)
+            for point in bottom.reversed() { path.addLine(to: point) }
+            path.closeSubpath()
+            context.fill(path, with: .color(Color(hex: fill.colorHex).opacity(fill.opacity)))
+        }
+    }
+
+    private func drawOverlayLines(_ context: inout GraphicsContext, range: ClosedRange<Int>, scale s: ValueScale) {
+        for overlay in input.overlays {
+            for line in overlay.result.lines {
+                stroke(&context, values: line.values, range: range, scale: s, color: Color(hex: line.colorHex), width: line.width)
+            }
+        }
+    }
+
+    private func stroke(_ context: inout GraphicsContext, values: [Double], range: ClosedRange<Int>, scale s: ValueScale, color: Color, width: Double) {
+        var path = Path()
+        var penDown = false
+        for i in extended(range) where i < values.count {
+            let v = values[i]
+            guard v.isFinite else {
+                penDown = false
+                continue
+            }
+            let point = CGPoint(x: x(i), y: s.y(v))
+            if penDown { path.addLine(to: point) } else { path.move(to: point) }
+            penDown = true
+        }
+        context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+    }
+
+    private func drawPane(_ context: inout GraphicsContext, indicator: RenderedIndicator, scale s: ValueScale, range: ClosedRange<Int>) {
+        let result = indicator.result
+        let color = Color(hex: indicator.config.colorHex)
+        if let band = result.levelBand {
+            let top = s.y(band.upperBound)
+            let bottom = s.y(band.lowerBound)
+            context.fill(Path(CGRect(x: 0, y: top, width: layout.plotWidth, height: bottom - top)), with: .color(color.opacity(0.07)))
+        }
+        if !result.levels.isEmpty {
+            var path = Path()
+            for level in result.levels {
+                let y = crisp(s.y(level))
+                path.move(to: CGPoint(x: 0, y: y))
+                path.addLine(to: CGPoint(x: layout.plotWidth, y: y))
+            }
+            context.stroke(path, with: .color(theme.secondaryText.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+        }
+        if let histogram = result.histogram {
+            drawHistogram(&context, values: histogram, range: range, scale: s)
+        }
+        for line in result.lines {
+            stroke(&context, values: line.values, range: range, scale: s, color: Color(hex: line.colorHex), width: line.width)
+        }
+    }
+
+    private func drawHistogram(_ context: inout GraphicsContext, values: [Double], range: ClosedRange<Int>, scale s: ValueScale) {
+        let bars = BarGeometry(spacing: input.viewport.barSpacing, scale: scale)
+        let zero = s.y(0)
+        // 0: positive & growing, 1: positive & fading, 2: negative & growing, 3: negative & fading
+        var paths = [Path](repeating: Path(), count: 4)
+        for i in range where i < values.count {
+            let v = values[i]
+            guard v.isFinite else { continue }
+            let previous = i > 0 ? values[i - 1] : .nan
+            let rising = !previous.isFinite || v >= previous
+            let bucket = v >= 0 ? (rising ? 0 : 1) : (rising ? 3 : 2)
+            paths[bucket].addRect(bars.body(centerX: x(i), top: s.y(v), bottom: zero))
+        }
+        context.fill(paths[0], with: .color(theme.up))
+        context.fill(paths[1], with: .color(theme.up.opacity(0.45)))
+        context.fill(paths[2], with: .color(theme.down))
+        context.fill(paths[3], with: .color(theme.down.opacity(0.45)))
+    }
+
+    // MARK: Axes
+
+    private func drawPriceAxis(_ context: inout GraphicsContext, mainScale: ValueScale, mainTicks: TickSet,
+                               panes: [(RenderedIndicator, CGRect)], paneScales: [ValueScale], paneTicks: [TickSet]) {
+        let labelX = layout.plotWidth + 7
+        let lastY = input.lastPrice.map { mainScale.y($0) }
+        for value in mainTicks.values {
+            let y = mainScale.y(value)
+            guard y > layout.main.minY + 7, y < layout.main.maxY - 7 else { continue }
+            if let lastY, abs(lastY - y) < 13 { continue }
+            text(&context, PriceFormat.format(value, decimals: mainTicks.decimals), at: CGPoint(x: labelX, y: y),
+                 anchor: .leading, color: theme.secondaryText)
+        }
+
+        // Current value of each overlay (first line), like most charting tools.
+        for overlay in input.overlays {
+            guard let line = overlay.result.lines.first, let value = line.values.last, value.isFinite else { continue }
+            let y = mainScale.y(value)
+            guard y > layout.main.minY, y < layout.main.maxY else { continue }
+            tag(&context, input.priceFormat.string(value), y: y, background: Color(hex: line.colorHex), foreground: .white)
+        }
+
+        for i in panes.indices {
+            let s = paneScales[i]
+            let rect = panes[i].1
+            for value in paneTicks[i].values {
+                let y = s.y(value)
+                guard y > rect.minY + 9, y < rect.maxY - 6 else { continue }
+                text(&context, PriceFormat.format(value, decimals: paneTicks[i].decimals), at: CGPoint(x: labelX, y: y),
+                     anchor: .leading, color: theme.secondaryText)
+            }
+            if let line = panes[i].0.result.lines.first, let value = line.values.last, value.isFinite {
+                let y = min(max(s.y(value), rect.minY + 8), rect.maxY - 8)
+                tag(&context, PriceFormat.format(value, decimals: 2), y: y, background: Color(hex: line.colorHex), foreground: .white)
+            }
+        }
+
+        if let price = input.lastPrice, let lastY, lastY >= layout.main.minY, lastY <= layout.main.maxY {
+            tag(&context, input.priceFormat.string(price), y: lastY, background: lastColor, foreground: .white)
+        }
+    }
+
+    private func drawTimeAxis(_ context: inout GraphicsContext, labels: [Int]) {
+        let y = layout.plotBottom + layout.timeAxisHeight / 2
+        for index in labels {
+            let px = x(index)
+            guard px > 18, px < layout.plotWidth - 18 else { continue }
+            let weight = input.weights[index]
+            let major = weight >= TimeMarks.month
+            text(&context, input.dates.axisLabel(candles[index].time, weight: weight), at: CGPoint(x: px, y: y),
+                 anchor: .center, color: major ? theme.text : theme.secondaryText, weight: major ? .semibold : .regular)
+        }
+    }
+
+    // MARK: Crosshair
+
+    private func drawCrosshair(_ context: inout GraphicsContext, mainScale: ValueScale, paneScales: [ValueScale]) {
+        guard let point = input.crosshair, !candles.isEmpty,
+              point.x >= 0, point.x <= layout.plotWidth, point.y >= 0, point.y <= layout.plotBottom else { return }
+        let rawIndex = input.viewport.index(atX: Double(point.x), plotWidth: Double(layout.plotWidth)).rounded()
+        let index = Int(min(max(rawIndex, 0), Double(candles.count + 10_000)))
+        let cx = crisp(x(index))
+        let cy = crisp(point.y)
+
+        var path = Path()
+        path.move(to: CGPoint(x: cx, y: 0))
+        path.addLine(to: CGPoint(x: cx, y: layout.plotBottom))
+        path.move(to: CGPoint(x: 0, y: cy))
+        path.addLine(to: CGPoint(x: layout.plotWidth, y: cy))
+        context.stroke(path, with: .color(theme.crosshair), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+
+        // Value under the cursor, on the price axis of the pane being hovered.
+        var label: String?
+        if layout.main.contains(point) {
+            label = input.priceFormat.string(mainScale.value(atY: point.y))
+        } else {
+            for (i, rect) in layout.panes.enumerated() where i < paneScales.count && rect.contains(point) {
+                label = PriceFormat.format(paneScales[i].value(atY: point.y), decimals: 2)
+            }
+        }
+        if let label {
+            tag(&context, label, y: point.y, background: theme.labelBackground, foreground: theme.labelText)
+        }
+
+        // Date of the bar under the cursor (extrapolated in the empty area on the right).
+        let last = candles.count - 1
+        let time = index <= last ? candles[index].time : candles[last].time + Double(index - last) * input.timeframe.seconds
+        let resolved = context.resolve(Text(input.dates.crosshairLabel(time, timeframe: input.timeframe))
+            .font(.system(size: 11).monospacedDigit())
+            .foregroundStyle(theme.labelText))
+        let size = resolved.measure(in: CGSize(width: 400, height: 40))
+        let width = size.width + 14
+        let left = min(max(cx - width / 2, 0), layout.size.width - width)
+        let rect = CGRect(x: left, y: layout.plotBottom + 2, width: width, height: layout.timeAxisHeight - 4)
+        context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(theme.labelBackground))
+        context.draw(resolved, at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
+    }
+
+    // MARK: Text helpers
+
+    private func text(_ context: inout GraphicsContext, _ string: String, at point: CGPoint, anchor: UnitPoint,
+                      color: Color, weight: Font.Weight = .regular) {
+        context.draw(
+            Text(string).font(.system(size: 11, weight: weight).monospacedDigit()).foregroundStyle(color),
+            at: point,
+            anchor: anchor
+        )
+    }
+
+    /// Colored label pinned on the price axis.
+    private func tag(_ context: inout GraphicsContext, _ string: String, y: CGFloat, background: Color, foreground: Color) {
+        let resolved = context.resolve(Text(string).font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundStyle(foreground))
+        let size = resolved.measure(in: CGSize(width: 300, height: 40))
+        let rect = CGRect(x: layout.plotWidth + 1, y: y - size.height / 2 - 2,
+                          width: max(layout.priceAxisWidth - 2, size.width + 12), height: size.height + 4)
+        context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(background))
+        context.draw(resolved, at: CGPoint(x: rect.minX + 6, y: y), anchor: .leading)
+    }
+}

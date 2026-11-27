@@ -4,9 +4,14 @@ import TradingCore
 /// Top-left legends: symbol + OHLC of the hovered bar, then one row per indicator
 /// (tap / click a row for visibility, settings, removal).
 struct ChartLegendView: View {
+    /// Coordinate space of the chart, in which the legend reports its frame.
+    static let coordinateSpace = "chart"
+
     let model: ChartModel
     let layout: ChartLayout
     let theme: ChartTheme
+    /// Area covered by the main (top-left) legend.
+    var onFrameChange: ((CGRect) -> Void)?
 
     var body: some View {
         let index = model.legendIndex
@@ -17,9 +22,17 @@ struct ChartLegendView: View {
                     IndicatorLegendRow(config: config, values: model.legendValues(for: config, at: index),
                                        format: model.priceFormat.string, theme: theme)
                 }
+                if model.liquidity.isEnabled {
+                    LiquidityLegendRow(model: model, theme: theme)
+                }
             }
             .padding(.leading, 8)
             .padding(.top, 6)
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named(Self.coordinateSpace)).integral
+            } action: { frame in
+                onFrameChange?(frame)
+            }
             .frame(maxWidth: max(0, layout.plotWidth - 12), alignment: .leading)
 
             ForEach(Array(model.visiblePaneIndicators.enumerated()), id: \.element.id) { i, config in
@@ -91,6 +104,84 @@ struct ChartLegendView: View {
         HStack(spacing: 3) {
             Text(label).foregroundStyle(theme.secondaryText)
             Text(value).foregroundStyle(color)
+        }
+    }
+}
+
+/// Biggest liquidation clusters above / below the price, with the Trend zone they sit in.
+/// Drops details as the chart narrows (zone name, then amounts) rather than truncating.
+struct LiquidityLegendRow: View {
+    let model: ChartModel
+    let theme: ChartTheme
+
+    private enum Detail { case full, compact, minimal }
+
+    var body: some View {
+        Group {
+            switch model.liquidity.status {
+            case .off:
+                EmptyView()
+            case .loading:
+                row { Text("Liquidations : calcul…").foregroundStyle(theme.secondaryText) }
+            case .unavailable(let message):
+                row { Text(message).foregroundStyle(theme.secondaryText) }
+            case .ready:
+                if let legend = model.liquidityLegend {
+                    ViewThatFits(in: .horizontal) {
+                        row { sides(legend, .full) }
+                        row { sides(legend, .compact) }
+                        row { sides(legend, .minimal) }
+                    }
+                }
+            }
+        }
+        .font(.system(size: 11, weight: .medium).monospacedDigit())
+        .lineLimit(1)
+        .allowsHitTesting(false)
+    }
+
+    private func row(@ViewBuilder _ content: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "flame.fill").foregroundStyle(Color.orange)
+            content()
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 2)
+        .background(theme.background.opacity(0.7), in: RoundedRectangle(cornerRadius: 4))
+    }
+
+    @ViewBuilder
+    private func sides(_ legend: ChartModel.LiquidityLegend, _ detail: Detail) -> some View {
+        if let above = legend.above { part("↑", above, detail) }
+        if let below = legend.below { part("↓", below, detail) }
+    }
+
+    private func part(_ arrow: String, _ side: ChartModel.LiquidityLegend.Side, _ detail: Detail) -> some View {
+        HStack(spacing: 4) {
+            Text("\(arrow) \(model.priceFormat.coarse(side.cluster.price))").foregroundStyle(theme.text)
+            if detail != .minimal {
+                Text("\(PriceFormat.abbreviated(side.cluster.notional))$")
+                    .foregroundStyle(side.cluster.side == .long ? LiquidityLayer.longColor : LiquidityLayer.shortColor)
+            }
+            if let level = side.level {
+                zone(level, detail)
+            }
+        }
+    }
+
+    /// The Trend zone: a swatch of its color, its level, and its name when there is room.
+    private func zone(_ level: Int, _ detail: Detail) -> some View {
+        let color = Color(hex: level == 0 ? Trend.meanColorHex : Trend.colorHex(level: level))
+        let text: String
+        switch (level, detail) {
+        case (0, .full): text = "zone neutre"
+        case (0, _): text = "neutre"
+        case (_, .full): text = Trend.title(level: level)
+        default: text = "\(level > 0 ? "+" : "−")\(abs(level))"
+        }
+        return HStack(spacing: 3) {
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 7, height: 7)
+            Text(text).foregroundStyle(color)
         }
     }
 }

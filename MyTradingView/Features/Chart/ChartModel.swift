@@ -144,6 +144,8 @@ final class ChartModel {
     }
     @ObservationIgnored private(set) var candleTimes: [TimeInterval] = []
     let drawingStore = DrawingStore()
+    /// Estimated liquidation heatmap + live liquidations (Binance crypto).
+    let liquidity: LiquidityStore
 
     // MARK: Private
 
@@ -164,6 +166,7 @@ final class ChartModel {
 
     init(providers: ProviderRegistry) {
         self.providers = providers
+        liquidity = LiquidityStore(futures: providers.futures)
         let defaults = UserDefaults.standard
         instrument = Persistence.load(Instrument.self, forKey: Keys.instrument)
         timeframe = Timeframe(label: defaults.string(forKey: Keys.timeframe) ?? "") ?? .h1
@@ -265,7 +268,7 @@ final class ChartModel {
     }
 
     func renderInput(layout: ChartLayout, theme: ChartTheme, displayScale: CGFloat, compact: Bool,
-                     alerts: [PriceAlert] = [], zoneAlerts: [TrendAlert] = []) -> ChartRenderInput {
+                     alerts: [PriceAlert] = [], zoneAlerts: [TrendAlert] = [], legendFrame: CGRect = .zero) -> ChartRenderInput {
         let zoneLevels: [ZoneAlertLevel] = zoneAlerts.compactMap { alert in
             let (mean, unit) = alert.settings.bands(rawCandles)
             guard let m = mean.last, let u = unit.last, m.isFinite, u.isFinite else { return nil }
@@ -299,8 +302,45 @@ final class ChartModel {
             draft: draft,
             selectedDrawingID: selectedDrawingID,
             alerts: alerts,
-            zoneAlertLevels: zoneLevels
+            zoneAlertLevels: zoneLevels,
+            liquidity: liquidityLayer,
+            legendFrame: legendFrame
         )
+    }
+
+    private var liquidityLayer: LiquidityLayer? {
+        guard liquidity.isEnabled, let heatmap = liquidity.heatmap, let image = liquidity.image else { return nil }
+        return LiquidityLayer(heatmap: heatmap, image: image, events: liquidity.events,
+                              clusters: liquidity.clusters, showProfile: liquidity.showProfile)
+    }
+
+    /// Biggest pending liquidation cluster above and below the price, with the
+    /// Trend zone it falls in (when the Trend indicator is on the chart).
+    struct LiquidityLegend {
+        struct Side {
+            var cluster: LiquidationCluster
+            var level: Int?
+        }
+        var above: Side?
+        var below: Side?
+    }
+
+    var liquidityLegend: LiquidityLegend? {
+        guard liquidity.isEnabled, liquidity.status == .ready, let price = rawCandles.last?.close else { return nil }
+        var bands: (mean: Double, unit: Double)?
+        if let trend = indicators.first(where: { $0.kind == .trend && $0.isVisible }), let result = results[trend.id],
+           result.lines.count > 1, let mean = result.lines[0].values.last, let upper = result.lines[1].values.last,
+           mean.isFinite, upper.isFinite {
+            bands = (mean, upper - mean)
+        }
+        func side(_ cluster: LiquidationCluster?) -> LiquidityLegend.Side? {
+            guard let cluster else { return nil }
+            let level = bands.map { Trend.level(of: cluster.price, mean: $0.mean, unit: $0.unit) }
+            return LiquidityLegend.Side(cluster: cluster, level: level)
+        }
+        let ranked = liquidity.clusters
+        return LiquidityLegend(above: side(ranked.first { $0.price > price }),
+                               below: side(ranked.first { $0.price < price }))
     }
 
     // MARK: Symbol & timeframe
@@ -314,6 +354,7 @@ final class ChartModel {
         }
         self.instrument = instrument
         Persistence.save(instrument, forKey: Keys.instrument)
+        liquidity.show(instrument)
         load()
     }
 
@@ -588,6 +629,7 @@ final class ChartModel {
     func setActive(_ active: Bool) {
         guard active != isActive else { return }
         isActive = active
+        liquidity.setActive(active)
         if active {
             let longAbsence = inactiveSince.map { Date().timeIntervalSince($0) > 20 * 60 } ?? false
             inactiveSince = nil

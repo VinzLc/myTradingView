@@ -14,22 +14,26 @@ struct ChartView: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.isCompactLayout) private var isCompact
     @State private var interaction = ChartInteraction()
+    /// Area of the top-left legend, which chart labels avoid.
+    @State private var legendFrame: CGRect = .zero
 
     var body: some View {
         GeometryReader { proxy in
             let theme = ChartTheme.forScheme(colorScheme).applying(model.candlePalette, scheme: colorScheme)
             let layout = model.layout(for: proxy.size, compact: isCompact)
             let input = model.renderInput(layout: layout, theme: theme, displayScale: displayScale,
-                                          compact: isCompact, alerts: alerts, zoneAlerts: zoneAlerts)
+                                          compact: isCompact, alerts: alerts, zoneAlerts: zoneAlerts,
+                                          legendFrame: legendFrame)
 
             ZStack(alignment: .topLeading) {
                 Canvas(opaque: true) { context, _ in
                     ChartRenderer(input: input).draw(&context)
                 }
-                ChartLegendView(model: model, layout: layout, theme: theme)
+                ChartLegendView(model: model, layout: layout, theme: theme) { legendFrame = $0 }
                 statusOverlay(layout: layout, theme: theme)
                 drawingOverlay(layout: layout)
             }
+            .coordinateSpace(.named(ChartLegendView.coordinateSpace))
             .contentShape(Rectangle())
             .gesture(dragGesture(layout: layout))
             .simultaneousGesture(magnifyGesture)

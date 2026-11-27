@@ -18,6 +18,13 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 
 **Indicateur Trend** — moyenne simple 20 entourée de 4 bandes de chaque côté (moyenne ± k × écart lissé EMA 30), en zones colorées : ambre → orange → rouge orangé → rouge au-dessus, vert anis → vert → émeraude → cyan en dessous. Ruban EMA 9/14 bleu en tendance haussière, rouge en baissière. La légende indique la zone du prix (« Zone +2 · Orange »). Tous les réglages sont modifiables.
 
+**Heatmap de liquidations** (cryptos Binance en USDT : BTC, SOL…) — où se trouvent les positions à effet de levier qui seraient liquidées si le prix y allait. À activer dans le menu du type de graphique, avec une période d'analyse de 3, 7 ou 30 jours.
+- Bandes lumineuses : liquidations en attente, du violet (peu) au jaune (gros paquet). Une bande s'arrête là où le prix l'a atteinte et « consommée ».
+- Profil sur le bord droit : ce qui est en attente maintenant (rouge = longs sous le prix, vert = shorts au-dessus). Les plus grosses grappes visibles sont étiquetées (« 58496 · 110M$ »).
+- Points : liquidations réelles reçues en direct, de taille proportionnelle au montant.
+- **Croisement avec Trend** : la ligne 🔥 de la légende donne la plus grosse grappe au-dessus et en dessous du prix, avec la zone Trend où elle tombe (« ↑ 74.26 15.3M$ ■ +2 · Orange »). Une grosse grappe posée sur une bande Trend est un niveau à surveiller (aimant, puis réaction possible).
+- C'est une **estimation**, calculée à partir de l'open interest public des contrats perpétuels Binance. Personne ne publie les vraies positions des traders : les heatmaps de type Coinglass sont elles aussi des modèles. Le modèle : chaque hausse de l'open interest ouvre autant de longs que de shorts au prix moyen de la période, répartis sur des leviers de 5x à 100x. Une bougie qui atteint un niveau le liquide. Une baisse de l'open interest ferme les positions au prorata.
+
 **Autres indicateurs** — SMA, EMA, Bollinger, VWAP, RSI, MACD, Stochastique, ATR (conventions Pine Script : EMA/RMA amorcées par une SMA, écart-type de population…). Période, couleur et visibilité sont réglables et sauvegardées.
 
 **Dessins** — lignes de tendance, niveaux horizontaux, retracements de Fibonacci
@@ -109,6 +116,8 @@ Packages/TradingCore/       Package Swift sans UI, testable en ligne de commande
   Indicators/               Calculs d'analyse technique, moteur d'indicateurs, zones Trend
   Drawings/                 Dessins ancrés en temps / prix, niveaux de Fibonacci
   Alerts/                   Alertes de prix et de zone Trend (détection des franchissements)
+  Liquidity/                Heatmap de liquidations estimée (modèle sur l'open interest),
+                            API publique des futures Binance (open interest, liquidations en direct)
   Chart/                    Viewport (zoom / défilement), correspondance temps ↔ barre,
                             graduations, repères temporels, formats de prix
 Config/                     Info.plist (120 Hz), entitlements (sandbox macOS, iCloud)
@@ -120,7 +129,7 @@ Config/                     Info.plist (120 Hz), entitlements (sandbox macOS, iC
 
 ## Tests
 
-Le cœur (`TradingCore`) a 74 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance et 184m / 3D sur Yahoo).
+Le cœur (`TradingCore`) a 83 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
 
 ```sh
 cd Packages/TradingCore
@@ -132,15 +141,16 @@ LIVE_TESTS=1 swift test       # + appels réels Binance / Yahoo
 
 - **Yahoo Finance** est une API non officielle et gratuite, adaptée à un usage personnel. Les cours peuvent être différés selon la place de cotation. L'historique intraday est limité par Yahoo : environ 30 jours en 1m, 60 jours de 2m à 30m, 2 ans en 1h — ce qui limite aussi les unités construites dessus (ex. 83m sur une action : ~30 jours ; 184m : ~60 jours). En crypto (Binance), pas de limite.
 - **Trend** : calcul déduit de l'apparence et des réglages de ton script TradingView ; avec le code Pine du script, il peut être aligné exactement.
-- **Binance** : seulement les paires spot, via les points d'accès publics de données de marché.
+- **Binance** : les cours viennent des paires spot, via les points d'accès publics de données de marché. La heatmap de liquidations utilise en plus les données publiques des contrats perpétuels USDT ; Binance ne garde que 30 jours d'historique d'open interest, d'où la période maximale de 30 jours.
 - **Synchro** : en cas de modifications simultanées sur les deux appareils, la plus récente l'emporte (comportement du stockage clé-valeur iCloud).
 - « TradingView » est une marque déposée : il faudra renommer l'app si elle est un jour distribuée.
 
 ## Prochaines étapes possibles
 
-1. Autres outils de dessin : rectangles, canaux parallèles, textes, mesure
-2. Alertes sur d'autres indicateurs (RSI > 70, croisement du ruban Trend…) et vérification en arrière-plan sur iPhone
-3. Plusieurs graphiques côte à côte (Mac, iPhone Duo déplié)
-4. Échelle logarithmique ou en %, déplacement vertical, comparaison de symboles
-5. Widgets et Live Activities
-6. Source de données pro avec clé API stockée dans le trousseau
+1. Alertes de liquidation : prix qui s'approche d'une grosse grappe, ou grappe qui se forme sur une bande Trend
+2. Autres outils de dessin : rectangles, canaux parallèles, textes, mesure
+3. Alertes sur d'autres indicateurs (RSI > 70, croisement du ruban Trend…) et vérification en arrière-plan sur iPhone
+4. Plusieurs graphiques côte à côte (Mac, iPhone Duo déplié)
+5. Échelle logarithmique ou en %, déplacement vertical, comparaison de symboles
+6. Widgets et Live Activities
+7. Source de données pro avec clé API stockée dans le trousseau

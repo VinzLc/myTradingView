@@ -67,6 +67,7 @@ struct ChartToolbar: View {
 
     var body: some View {
         @Bindable var chart = app.chart
+        @Bindable var liquidity = app.chart.liquidity
         HStack(spacing: 6) {
             // On iOS the navigation bar title ("BTCUSDT ⌄") already opens the search.
             #if os(macOS)
@@ -125,6 +126,16 @@ struct ChartToolbar: View {
                 .pickerStyle(.inline)
                 Divider()
                 Toggle("Volume", isOn: $chart.showVolume)
+                Divider()
+                Toggle("Heatmap de liquidations", isOn: $liquidity.isEnabled)
+                if liquidity.isEnabled {
+                    Toggle("Profil des liquidations", isOn: $liquidity.showProfile)
+                    Picker("Période d'analyse", selection: $liquidity.window) {
+                        ForEach(LiquidityStore.Window.allCases) { window in
+                            Text(window.title).tag(window)
+                        }
+                    }
+                }
             } label: {
                 Image(systemName: chart.style.systemImage)
                     .font(.system(size: 14))

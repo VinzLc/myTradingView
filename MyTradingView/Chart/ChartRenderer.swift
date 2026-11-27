@@ -32,6 +32,21 @@ struct ChartRenderInput {
     var alerts: [PriceAlert]
     /// Current price of the bands watched by Trend zone alerts (displayed symbol and timeframe).
     var zoneAlertLevels: [ZoneAlertLevel]
+    /// Estimated liquidation heatmap and live liquidations.
+    var liquidity: LiquidityLayer?
+    /// Area covered by the top-left legend, kept clear of labels.
+    var legendFrame: CGRect = .zero
+}
+
+struct LiquidityLayer {
+    var heatmap: LiquidationHeatmap
+    var image: CGImage
+    var events: [LiquidationEvent]
+    var clusters: [LiquidationCluster]
+    var showProfile: Bool
+
+    static let longColor = Color(hex: "#F23645")
+    static let shortColor = Color(hex: "#22AB94")
 }
 
 struct ZoneAlertLevel {
@@ -137,10 +152,18 @@ struct ChartRenderer {
 
         var main = context
         main.clip(to: Path(layout.main))
+        if let liquidity = input.liquidity {
+            drawHeatmap(&main, liquidity)
+            if liquidity.showProfile { drawLiquidationProfile(&main, liquidity) }
+        }
         if input.showVolume { drawVolume(&main, range: range) }
         drawOverlayFills(&main, range: range, scale: mainScale)
         drawSeries(&main, range: range, scale: mainScale)
         drawOverlayLines(&main, range: range, scale: mainScale)
+        if let liquidity = input.liquidity {
+            drawLiquidationEvents(&main, liquidity)
+            drawClusterLabels(&main, liquidity)
+        }
         drawLastPriceLine(&main, scale: mainScale)
         drawAlertLines(&main)
         drawDrawings(&main)
@@ -489,6 +512,105 @@ struct ChartRenderer {
         context.fill(paths[1], with: .color(theme.up.opacity(0.45)))
         context.fill(paths[2], with: .color(theme.down))
         context.fill(paths[3], with: .color(theme.down.opacity(0.45)))
+    }
+
+    // MARK: Liquidations
+
+    /// Heatmap image stretched over its time span and price range.
+    private func drawHeatmap(_ context: inout GraphicsContext, _ layer: LiquidityLayer) {
+        let map = layer.heatmap
+        guard let first = map.times.first, let last = map.times.last else { return }
+        let geo = input.geometry
+        let x0 = geo.x(forTime: first)
+        let x1 = geo.x(forTime: last + map.period)
+        let top = geo.y(forPrice: map.priceMax)
+        let bottom = geo.y(forPrice: map.priceMin)
+        guard x1 > x0, bottom > top, x1 > 0, x0 < layout.plotWidth else { return }
+        var heat = context
+        heat.opacity = 0.9
+        heat.draw(Image(decorative: layer.image, scale: 1).interpolation(.medium),
+                  in: CGRect(x: x0, y: top, width: x1 - x0, height: bottom - top))
+    }
+
+    /// Pending liquidations right now, as horizontal bars along the right edge.
+    private func drawLiquidationProfile(_ context: inout GraphicsContext, _ layer: LiquidityLayer) {
+        let map = layer.heatmap
+        let geo = input.geometry
+        let maxValue = max(map.currentLongs.max() ?? 0, map.currentShorts.max() ?? 0)
+        guard maxValue > 0 else { return }
+        let maxWidth = min(90, layout.plotWidth * 0.22)
+        let right = layout.plotWidth
+        var longs = Path()
+        var shorts = Path()
+        for bin in 0..<map.bins {
+            let long = map.currentLongs[bin]
+            let short = map.currentShorts[bin]
+            guard long > 0 || short > 0 else { continue }
+            let yTop = geo.y(forPrice: map.priceMin + Double(bin + 1) * map.binSize)
+            let yBottom = geo.y(forPrice: map.priceMin + Double(bin) * map.binSize)
+            guard yBottom >= layout.main.minY, yTop <= layout.main.maxY else { continue }
+            let height = max(yBottom - yTop, hairline)
+            if long > 0 {
+                let width = CGFloat(long / maxValue) * maxWidth
+                longs.addRect(CGRect(x: right - width, y: yTop, width: width, height: height))
+            }
+            if short > 0 {
+                let width = CGFloat(short / maxValue) * maxWidth
+                shorts.addRect(CGRect(x: right - width, y: yTop, width: width, height: height))
+            }
+        }
+        context.fill(longs, with: .color(LiquidityLayer.longColor.opacity(0.5)))
+        context.fill(shorts, with: .color(LiquidityLayer.shortColor.opacity(0.5)))
+    }
+
+    /// Liquidations received live, sized by amount.
+    private func drawLiquidationEvents(_ context: inout GraphicsContext, _ layer: LiquidityLayer) {
+        guard let largest = layer.events.map(\.notional).max(), largest > 0 else { return }
+        let geo = input.geometry
+        var longs = Path()
+        var shorts = Path()
+        for event in layer.events {
+            let x = geo.x(forTime: event.time)
+            let y = geo.y(forPrice: event.price)
+            guard x >= 0, x <= layout.plotWidth, y >= layout.main.minY, y <= layout.main.maxY else { continue }
+            let radius = 2.5 + 10 * CGFloat((event.notional / largest).squareRoot())
+            let circle = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+            if event.side == .long { longs.addEllipse(in: circle) } else { shorts.addEllipse(in: circle) }
+        }
+        context.fill(longs, with: .color(LiquidityLayer.longColor.opacity(0.55)))
+        context.stroke(longs, with: .color(LiquidityLayer.longColor), lineWidth: 1)
+        context.fill(shorts, with: .color(LiquidityLayer.shortColor.opacity(0.55)))
+        context.stroke(shorts, with: .color(LiquidityLayer.shortColor), lineWidth: 1)
+    }
+
+    /// The two biggest pending clusters on screen above and below the price
+    /// (clusters are sorted biggest first), clear of the legend and of each other.
+    private func drawClusterLabels(_ context: inout GraphicsContext, _ layer: LiquidityLayer) {
+        guard let price = input.lastPrice else { return }
+        let onScreen = layer.clusters.filter {
+            let y = input.geometry.y(forPrice: $0.price)
+            return y > layout.main.minY + 10 && y < layout.main.maxY - 10
+        }
+        var drawn: [CGRect] = []
+        for side in [onScreen.filter { $0.price > price }, onScreen.filter { $0.price < price }] {
+            var count = 0
+            for cluster in side where count < 2 {
+                let y = input.geometry.y(forPrice: cluster.price)
+                let label = context.resolve(Text("\(input.priceFormat.coarse(cluster.price)) · \(PriceFormat.abbreviated(cluster.notional))$")
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Color.white))
+                let size = label.measure(in: CGSize(width: 300, height: 40))
+                let rect = CGRect(x: layout.plotWidth - size.width - 14, y: y - size.height / 2 - 2,
+                                  width: size.width + 10, height: size.height + 4)
+                guard !rect.intersects(input.legendFrame),
+                      !drawn.contains(where: { $0.insetBy(dx: 0, dy: -1).intersects(rect) }) else { continue }
+                drawn.append(rect)
+                count += 1
+                let color = cluster.side == .long ? LiquidityLayer.longColor : LiquidityLayer.shortColor
+                context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(color.opacity(0.85)))
+                context.draw(label, at: CGPoint(x: rect.midX, y: y), anchor: .center)
+            }
+        }
     }
 
     // MARK: Alerts

@@ -44,6 +44,23 @@ public struct PriceFormat: Equatable, Sendable {
         }
     }
 
+    /// Three significant digits: 153M, 15.3M, 1.53M, 950K (999 950 reads 1.00M, not 1000K).
+    public static func abbreviated(_ value: Double) -> String {
+        guard value.isFinite else { return "—" }
+        let rounded = Double(String(format: "%.3g", value)) ?? value
+        let units: [(Double, String)] = [(1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")]
+        let (scale, suffix) = units.first { abs(rounded) >= $0.0 } ?? (1, "")
+        let scaled = rounded / scale
+        let decimals = abs(scaled) >= 100 ? 0 : (abs(scaled) >= 10 ? 1 : 2)
+        return String(format: "%.\(decimals)f", scaled) + suffix
+    }
+
+    /// The price with fewer decimals when it is large, for tight labels: 62633, 3012, 74.26.
+    public func coarse(_ value: Double) -> String {
+        let a = abs(value)
+        return Self.format(value, decimals: a >= 1_000 ? 0 : (a >= 100 ? min(decimals, 2) : decimals))
+    }
+
     /// "+1.23 %" / "−0.45 %"
     public static func percent(_ value: Double) -> String {
         guard value.isFinite else { return "—" }

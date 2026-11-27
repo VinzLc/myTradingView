@@ -36,10 +36,13 @@ public extension MarketDataProvider {
 public struct ProviderRegistry: Sendable {
     public let binance: BinanceProvider
     public let yahoo: YahooFinanceProvider
+    /// Perpetual futures data (open interest, liquidations) for crypto.
+    public let futures: BinanceFuturesProvider
 
     public init(session: URLSession = .shared) {
         binance = BinanceProvider(session: session)
         yahoo = YahooFinanceProvider(session: session)
+        futures = BinanceFuturesProvider(session: session)
     }
 
     public func provider(for source: DataSource) -> any MarketDataProvider {

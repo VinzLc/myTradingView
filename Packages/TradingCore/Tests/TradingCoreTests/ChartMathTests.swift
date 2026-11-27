@@ -89,4 +89,16 @@ struct ChartMathTests {
         #expect(PriceFormat.compact(1_234_567) == "1.23M")
         #expect(PriceFormat.percent(1.234) == "+1.23 %")
     }
+
+    @Test func shortFormats() {
+        #expect(PriceFormat.abbreviated(153_030_000) == "153M")
+        #expect(PriceFormat.abbreviated(15_340_000) == "15.3M")
+        #expect(PriceFormat.abbreviated(9_370_000) == "9.37M")
+        #expect(PriceFormat.abbreviated(999_950) == "1.00M")
+        #expect(PriceFormat.abbreviated(-950_000) == "-950K")
+        #expect(PriceFormat.abbreviated(42) == "42.0")
+        #expect(PriceFormat(decimals: 2).coarse(62_633.1) == "62633")
+        #expect(PriceFormat(decimals: 4).coarse(312.456) == "312.46")
+        #expect(PriceFormat(decimals: 2).coarse(74.26) == "74.26")
+    }
 }

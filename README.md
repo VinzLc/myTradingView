@@ -11,7 +11,14 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 - Historique chargé automatiquement quand on remonte dans le temps
 - Temps réel : Binance en WebSocket ; Yahoo rafraîchi toutes les 10 à 60 s selon l'unité de temps
 
-**Indicateurs** — SMA, EMA, Bollinger, VWAP, RSI, MACD, Stochastique, ATR (conventions Pine Script : EMA/RMA amorcées par une SMA, écart-type de population…). Période, couleur et visibilité sont réglables et sauvegardées.
+**Unités de temps personnalisées** — n'importe quelle durée : 12m, 18m, 48m, 83m, 116m, 125m, 184m, 2h, 6h, 8h, 3D, 15D, 54D, 2W, 3M… La barre d'outils reprend ta barre TradingView ; le bouton ⌄ (⌥⌘U) permet d'en créer, d'en retirer et de les réordonner.
+- Chaque unité est construite à partir de la plus grande unité native de la source qui la divise (ex. 184m = 92 bougies de 2m sur Yahoo, 184 bougies de 1m sur Binance).
+- Intraday : les bougies repartent de l'ouverture de chaque séance (00:00 UTC en crypto, 9:30 à New York), la dernière de la séance peut être plus courte — comme sur TradingView.
+- Jours, semaines, mois : périodes comptées depuis 1970, donc stables quand l'historique se charge.
+
+**Indicateur Trend** — moyenne simple 20 entourée de 4 bandes de chaque côté (moyenne ± k × écart lissé EMA 30), en zones colorées : ambre → orange → rouge orangé → rouge au-dessus, vert anis → vert → émeraude → cyan en dessous. Ruban EMA 9/14 bleu en tendance haussière, rouge en baissière. La légende indique la zone du prix (« Zone +2 · Orange »). Tous les réglages sont modifiables.
+
+**Autres indicateurs** — SMA, EMA, Bollinger, VWAP, RSI, MACD, Stochastique, ATR (conventions Pine Script : EMA/RMA amorcées par une SMA, écart-type de population…). Période, couleur et visibilité sont réglables et sauvegardées.
 
 **Dessins** — lignes de tendance, niveaux horizontaux, retracements de Fibonacci
 - Ancrés en temps et en prix : ils restent en place quand on zoome, qu'on charge de l'historique ou qu'on change d'unité de temps
@@ -25,15 +32,16 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 - Création depuis la cloche de la barre d'outils (⌥A sur Mac) ou depuis un niveau horizontal sélectionné
 - Ligne pointillée ambre et étiquette 🔔 sur le graphique ; liste des alertes actives et historique des déclenchées (réactivables)
 - Notification locale, bannière même app ouverte ; la toucher ouvre le graphique concerné
-- Mac : vérifiées tant que l'app tourne, même fenêtre fermée. iPhone : vérifiées app ouverte ; un franchissement survenu pendant que l'app dormait est signalé dès son retour
+- **Alertes de zone Trend** : « préviens-moi quand le prix touche la couleur X, sur l'unité de temps T, pour l'actif A » (ex. SOL en 83m, zone −3 émeraude). Mode « une seule fois » (à l'entrée dans la zone) ou « une fois par bougie ». Chaque couple actif / unité surveillé a son propre flux de données, indépendant du graphique affiché ; la bande visée apparaît avec une cloche de sa couleur sur l'axe des prix. Création depuis la cloche (« + » → Alerte de zone Trend) ou depuis le menu de la légende Trend.
+- Mac : vérifiées tant que l'app tourne, même fenêtre fermée. iPhone : vérifiées app ouverte ; un franchissement de prix survenu pendant que l'app dormait est signalé dès son retour, et les zones reprennent leur surveillance
 
 **Synchro iCloud** (prête, désactivée) — partage de la watchlist, des indicateurs, des dessins et des alertes entre le Mac et l'iPhone via le stockage clé-valeur iCloud. Apple réserve la capability iCloud au programme Apple Developer **payant** : avec une équipe personnelle (gratuite), la synchro reste inactive et les Réglages de l'app affichent « Indisponible ». Voir « Activer iCloud » plus bas.
 
 **Marchés**
 - Crypto via **Binance** (sans clé, temps réel)
 - Actions, indices, ETF, forex, futures via **Yahoo Finance** (sans clé)
-- Unités de temps : 1m, 5m, 15m, 30m, 1h, 4h, 1D, 1W, 1M (le 4h Yahoo est agrégé depuis le 1h, aligné sur l'ouverture de séance)
-- Watchlist avec cours et variation en direct, recherche unifiée des deux sources
+- Watchlist en sections repliables (comme TradingView), cours et variation en direct, recherche unifiée des deux sources
+- Couleurs des bougies : vert / rouge ou jaune / cyan (Réglages)
 
 **Interface adaptative**
 - Mac, iPad, iPhone Duo déplié : watchlist en barre latérale + graphique
@@ -56,7 +64,8 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 |---|---|
 | ⌘K | rechercher un symbole |
 | ⌘I | indicateurs |
-| ⌘1 … ⌘9 | unités de temps |
+| ⌘1 … ⌘9 | 9 premières unités de la barre |
+| ⌥⌘U | unités de temps personnalisées |
 | ⌥T / ⌥H / ⌥F | ligne de tendance / niveau horizontal / Fibonacci |
 | ⌘⌫ | supprimer le dessin sélectionné |
 | ⌥A / ⇧⌘A | nouvelle alerte / liste des alertes |
@@ -95,10 +104,11 @@ MyTradingView/              App SwiftUI (une seule cible Mac + iOS)
   Support/                  Persistance (UserDefaults), synchro iCloud, couleurs, formats de date
 Packages/TradingCore/       Package Swift sans UI, testable en ligne de commande
   Models/                   Candle, Timeframe, Instrument, Quote
-  Data/                     Fournisseurs Binance et Yahoo (REST + WebSocket), traitement des bougies
-  Indicators/               Calculs d'analyse technique + moteur d'indicateurs
+  Data/                     Fournisseurs Binance et Yahoo (REST + WebSocket), traitement des bougies,
+                            TimeframePlan (unités personnalisées construites depuis les unités natives)
+  Indicators/               Calculs d'analyse technique, moteur d'indicateurs, zones Trend
   Drawings/                 Dessins ancrés en temps / prix, niveaux de Fibonacci
-  Alerts/                   Alertes de prix et détection des franchissements
+  Alerts/                   Alertes de prix et de zone Trend (détection des franchissements)
   Chart/                    Viewport (zoom / défilement), correspondance temps ↔ barre,
                             graduations, repères temporels, formats de prix
 Config/                     Info.plist (120 Hz), entitlements (sandbox macOS, iCloud)
@@ -110,7 +120,7 @@ Config/                     Info.plist (120 Hz), entitlements (sandbox macOS, iC
 
 ## Tests
 
-Le cœur (`TradingCore`) a 54 tests : indicateurs, traitement des bougies, maths du graphique, dessins, alertes, décodage des API, et des tests « live » qui interrogent les vraies API.
+Le cœur (`TradingCore`) a 74 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance et 184m / 3D sur Yahoo).
 
 ```sh
 cd Packages/TradingCore
@@ -120,7 +130,8 @@ LIVE_TESTS=1 swift test       # + appels réels Binance / Yahoo
 
 ## À savoir
 
-- **Yahoo Finance** est une API non officielle et gratuite, adaptée à un usage personnel. Les cours peuvent être différés selon la place de cotation. L'historique intraday est limité par Yahoo : environ 30 jours en 1m, 60 jours de 5m à 30m, 2 ans en 1h et 4h.
+- **Yahoo Finance** est une API non officielle et gratuite, adaptée à un usage personnel. Les cours peuvent être différés selon la place de cotation. L'historique intraday est limité par Yahoo : environ 30 jours en 1m, 60 jours de 2m à 30m, 2 ans en 1h — ce qui limite aussi les unités construites dessus (ex. 83m sur une action : ~30 jours ; 184m : ~60 jours). En crypto (Binance), pas de limite.
+- **Trend** : calcul déduit de l'apparence et des réglages de ton script TradingView ; avec le code Pine du script, il peut être aligné exactement.
 - **Binance** : seulement les paires spot, via les points d'accès publics de données de marché.
 - **Synchro** : en cas de modifications simultanées sur les deux appareils, la plus récente l'emporte (comportement du stockage clé-valeur iCloud).
 - « TradingView » est une marque déposée : il faudra renommer l'app si elle est un jour distribuée.
@@ -128,7 +139,7 @@ LIVE_TESTS=1 swift test       # + appels réels Binance / Yahoo
 ## Prochaines étapes possibles
 
 1. Autres outils de dessin : rectangles, canaux parallèles, textes, mesure
-2. Alertes sur indicateurs (RSI > 70, croisement de moyennes…) et alertes vérifiées en arrière-plan sur iPhone
+2. Alertes sur d'autres indicateurs (RSI > 70, croisement du ruban Trend…) et vérification en arrière-plan sur iPhone
 3. Plusieurs graphiques côte à côte (Mac, iPhone Duo déplié)
 4. Échelle logarithmique ou en %, déplacement vertical, comparaison de symboles
 5. Widgets et Live Activities

@@ -36,6 +36,17 @@ final class AllocationCenter {
     var notifies: Bool {
         didSet { UserDefaults.standard.set(notifies, forKey: Keys.notifies) }
     }
+    /// The capital is the wallet's cash, SOL, BTC and ETH rather than the amount typed in.
+    var usesWalletCapital: Bool {
+        didSet { UserDefaults.standard.set(usesWalletCapital, forKey: Keys.usesWallet) }
+    }
+    /// Value of the wallet's cash, SOL, BTC and ETH, when a wallet is read.
+    @ObservationIgnored var walletValue: () -> Double? = { nil }
+
+    /// The capital the amounts are computed for.
+    var effectiveCapital: Double {
+        usesWalletCapital ? (walletValue() ?? capital) : capital
+    }
 
     /// Positions decided at the last daily close, by instrument.
     private(set) var positions: [Instrument.ID: TrendAllocation.Position] = [:]
@@ -55,6 +66,7 @@ final class AllocationCenter {
         static let volatilityTarget = "allocation.volatilityTarget"
         static let notifies = "allocation.notifies"
         static let states = "allocation.states"
+        static let usesWallet = "allocation.usesWallet"
     }
 
     init(providers: ProviderRegistry, notifier: AlertNotifier) {
@@ -64,6 +76,7 @@ final class AllocationCenter {
         capital = defaults.object(forKey: Keys.capital) as? Double ?? 1_000
         volatilityTarget = defaults.object(forKey: Keys.volatilityTarget) as? Double ?? 0.3
         notifies = defaults.object(forKey: Keys.notifies) as? Bool ?? true
+        usesWalletCapital = defaults.object(forKey: Keys.usesWallet) as? Bool ?? false
     }
 
     var settings: AllocationSettings { AllocationSettings(volatilityTarget: volatilityTarget) }
@@ -155,7 +168,7 @@ final class AllocationCenter {
             guard let previous, previous != position.inTrend, notifies else { continue }
             notifier.requestAuthorizationIfNeeded()
             let asset = AllocationText.asset(instrument)
-            let amount = capital * share(of: instrument)
+            let amount = effectiveCapital * share(of: instrument)
             let title = position.inTrend
                 ? "Portefeuille tendance : \(asset) passe en tendance haussière"
                 : "Portefeuille tendance : \(asset) sort de sa tendance"

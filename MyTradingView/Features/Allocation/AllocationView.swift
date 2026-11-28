@@ -18,7 +18,7 @@ struct AllocationView: View {
                 summary(allocation)
                 ForEach(AllocationCenter.instruments) { instrument in
                     AssetRow(instrument: instrument, position: allocation.positions[instrument.id],
-                             share: allocation.share(of: instrument), capital: allocation.capital)
+                             share: allocation.share(of: instrument), capital: allocation.effectiveCapital)
                 }
                 if let problem = allocation.problem {
                     Text(problem).font(.caption).foregroundStyle(.orange)
@@ -28,6 +28,8 @@ struct AllocationView: View {
             } footer: {
                 Text("Chaque crypto a un tiers du capital. Elle est détenue quand la tendance journalière est haussière (Trend v1.3 de candl : bougie lissée verte et clôture au-dessus de sa ligne), dans la part qui ramène sa volatilité à \(AllocationText.percent(allocation.volatilityTarget)) par an. Le reste attend en USDC. Décidé à chaque clôture journalière, 01:00 à Paris en hiver.")
             }
+
+            WalletOrdersSection(allocation: allocation, wallet: app.wallet)
 
             if let backtest = allocation.backtest, backtest.equity.count > 30 {
                 Section {
@@ -48,7 +50,7 @@ struct AllocationView: View {
 
             Section {
                 HStack {
-                    Text("Capital")
+                    Text(allocation.usesWalletCapital ? "Capital (si pas de wallet)" : "Capital")
                     Spacer()
                     TextField("1000", text: $capitalText)
                         .multilineTextAlignment(.trailing)
@@ -112,7 +114,7 @@ struct AllocationView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Investi \(AllocationText.percent(invested))").font(.title3.weight(.semibold))
                 Spacer()
-                Text("\(AllocationText.dollars(allocation.capital * invested)) sur \(AllocationText.dollars(allocation.capital))")
+                Text("\(AllocationText.dollars(allocation.effectiveCapital * invested)) sur \(AllocationText.dollars(allocation.effectiveCapital))")
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -128,7 +130,7 @@ struct AllocationView: View {
                 .clipShape(Capsule())
             }
             .frame(height: 8)
-            Text("En USDC : \(AllocationText.percent(1 - invested)) · \(AllocationText.dollars(allocation.capital * (1 - invested)))")
+            Text("En USDC : \(AllocationText.percent(1 - invested)) · \(AllocationText.dollars(allocation.effectiveCapital * (1 - invested)))")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -276,5 +278,87 @@ private struct EquityChart: View {
             }
         }
         .chartLegend(position: .bottom)
+    }
+}
+
+/// The wallet against the day's targets: what to buy or sell to follow the portfolio.
+private struct WalletOrdersSection: View {
+    @Bindable var allocation: AllocationCenter
+    let wallet: WalletStore
+
+    var body: some View {
+        Section {
+            if !wallet.isValid {
+                NavigationLink {
+                    WalletView()
+                } label: {
+                    Label("Relier mon wallet (lecture seule)", systemImage: "wallet.bifold")
+                }
+            } else if let snapshot = wallet.snapshot {
+                Toggle("Capital = mon wallet (USDC, SOL, BTC, ETH)", isOn: $allocation.usesWalletCapital)
+                ForEach(AllocationCenter.instruments) { instrument in
+                    if let asset = WalletAsset.asset(forSymbol: instrument.symbol) {
+                        HoldingRow(asset: asset, held: snapshot.value(of: asset),
+                                   target: allocation.effectiveCapital * allocation.share(of: instrument))
+                    }
+                }
+                HoldingRow(asset: .usdc, held: snapshot.value(of: .usdc) + snapshot.value(of: .usdt),
+                           target: allocation.effectiveCapital * (1 - allocation.invested))
+                ordersLine(snapshot)
+            } else if let problem = wallet.problem {
+                Text(problem).font(.caption).foregroundStyle(.orange)
+            } else {
+                ProgressView()
+            }
+        } header: {
+            Text(wallet.isValid ? "Mon wallet \(wallet.shortAddress)" : "Mon wallet")
+        } footer: {
+            Text(allocation.usesWalletCapital
+                 ? "Le capital est la valeur de tes USDC, SOL, BTC et ETH : les ordres ramènent chacun à son montant du jour. Les écarts de moins de 5 % du capital sont laissés, ils ne paieraient que des frais."
+                 : "Active « Capital = mon wallet » pour que les ordres portent sur ce que tu détiens. Sinon, les montants du jour portent sur le capital indiqué plus bas.")
+        }
+    }
+
+    @ViewBuilder
+    private func ordersLine(_ snapshot: WalletSnapshot) -> some View {
+        if allocation.usesWalletCapital {
+            var targets: [WalletAsset: Double] = [:]
+            let _ = AllocationCenter.instruments.forEach { instrument in
+                if let asset = WalletAsset.asset(forSymbol: instrument.symbol) { targets[asset] = allocation.share(of: instrument) }
+            }
+            let holdings = Dictionary(uniqueKeysWithValues: targets.keys.map { ($0, snapshot.value(of: $0)) })
+            let orders = Rebalance.orders(holdings: holdings, targets: targets, capital: allocation.effectiveCapital)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("À faire aujourd'hui").font(.subheadline.weight(.semibold))
+                if orders.isEmpty {
+                    Text("Rien : ton wallet suit déjà le portefeuille.").font(.callout).foregroundStyle(.secondary)
+                } else {
+                    ForEach(orders, id: \.asset) { order in
+                        Text(order.deltaUsd > 0
+                             ? "Acheter \(AllocationText.dollars(order.deltaUsd)) de \(order.asset.symbol) avec des USDC"
+                             : "Vendre \(AllocationText.dollars(-order.deltaUsd)) de \(order.asset.symbol) contre des USDC")
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(order.deltaUsd > 0 ? Color(hex: "#22AB94") : Color(hex: "#F23645"))
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+}
+
+private struct HoldingRow: View {
+    let asset: WalletAsset
+    let held: Double
+    let target: Double
+
+    var body: some View {
+        HStack {
+            Text(asset.symbol).font(.subheadline.weight(.semibold))
+            Spacer()
+            Text("détenu \(AllocationText.dollars(held)) · visé \(AllocationText.dollars(target))")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
     }
 }

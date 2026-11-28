@@ -38,6 +38,8 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 - Replay depuis 2020 sur l'historique Binance, frais compris : courbe face aux trois cryptos détenues, bilan par année (2022 −17 % quand le marché faisait −80 %, 2026 +14 % pour −39 %).
 - À suivre au comptant sur Jupiter (échanges USDC ↔ SOL, wBTC, ETH), sans levier. Le détail de la recherche est dans `research/`.
 
+**Mon wallet (lecture seule)** — Signaux › Mes positions Jupiter. Colle l'adresse de ton wallet Solana : l'app lit tes positions perps Jupiter (taille, mise, levier, entrée, liquidation, PnL, TP/SL) toutes les 30 s et prévient si l'une s'approche à moins de 3 % de sa liquidation ; elle lit aussi tes soldes USDC, SOL, BTC (wBTC, cbBTC), ETH et JUP, valorisés aux prix de Jupiter. Dans le portefeuille tendance, « Capital = mon wallet » compare ce que tu détiens aux montants du jour et dit quoi acheter ou vendre (écarts de moins de 5 % laissés). Aucune clé : l'app ne peut rien signer. Sources : RPC Solana public, `lite-api.jup.ag/price/v3`, `perps-api.jup.ag/v1/positions` (non documenté ; format relevé par jupiter-perps-service de candl). L'adresse reste sur l'appareil, hors synchro.
+
 **Plan Jupiter** — chaque signal vient avec un plan pour Jupiter Perps : TP, levier, prix de liquidation, gain au TP et perte si liquidé, sur la mise.
 - Marchés : SOL et BTC sur le pool JLP (0,06 % à l'ouverture et à la fermeture, emprunt horaire, liquidation quand il reste 1/500 de la taille, levier jusqu'à x250, TP/SL possibles) ; JUP sur les marchés bêta à carnet d'ordres (0,035 %, funding, marge de maintien 2,5 % + 0,75 % de frais de liquidation, x20 au plus, pas de TP/SL : l'app prévient au TP).
 - Le TP et le levier viennent de l'historique : chaque signal des 30 derniers jours (BTC, SOL et JUP, de niveau au moins égal à celui des notifications) est rejoué avec le plan, à la volatilité du moment (mouvements en unités Trend). Fin d'un trade rejoué : TP, liquidation (comptée d'abord si une bougie touche les deux), ou fermeture après 8 bougies.
@@ -138,7 +140,7 @@ MyTradingView/              App SwiftUI (une seule cible Mac + iOS)
                             QuoteHub (cotations en direct partagées)
   Chart/                    Moteur de graphique : rendu Canvas, géométrie, gestes, légendes,
                             contrôles de dessin, thème
-  Features/                 Écrans : Chart (+ dessins, indicateurs), Watchlist, Alerts, Search, Settings, Signals, Allocation
+  Features/                 Écrans : Chart (+ dessins, indicateurs), Watchlist, Alerts, Search, Settings, Signals, Allocation, Wallet
   Support/                  Persistance (UserDefaults), synchro (dossier iCloud Drive, ou iCloud),
                             couleurs, formats de date
 Packages/TradingCore/       Package Swift sans UI, testable en ligne de commande
@@ -151,6 +153,7 @@ Packages/TradingCore/       Package Swift sans UI, testable en ligne de commande
   Sync/                     Fichiers de synchro par appareil et règle de fusion (la plus récente gagne)
   Signals/                  Moteur de signaux sniper (zones Trend × liquidations), niveaux 1 à 5 ; marchés Jupiter et plans de trade
   Allocation/               Portefeuille tendance : positions selon le Trend v1.3 et la volatilité, replay
+  Wallet/                   Lecture d'un wallet Solana (soldes, prix, perps Jupiter), rééquilibrage
   Liquidity/                Heatmap de liquidations estimée (modèle sur l'open interest),
                             API publique des futures Binance (open interest, liquidations en direct)
   Chart/                    Viewport (zoom / défilement), correspondance temps ↔ barre,
@@ -165,7 +168,7 @@ research/                   Scripts Python de recherche (sur le harnais de candl
 
 ## Tests
 
-Le cœur (`TradingCore`) a 123 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, heure de fermeture des bougies (séances, week-ends, changement d'heure), moteur de signaux, plans Jupiter (liquidation selon les formules de Jupiter, trades rejoués, levier sûr, verdict), Trend v1.3 de candl (Heikin Ashi, lignes, bandes ; à l'identique du port Python de candl sur 2 494 jours) et portefeuille tendance (volatilité, positions, replay), décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
+Le cœur (`TradingCore`) a 128 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, heure de fermeture des bougies (séances, week-ends, changement d'heure), moteur de signaux, plans Jupiter (liquidation selon les formules de Jupiter, trades rejoués, levier sûr, verdict), Trend v1.3 de candl (Heikin Ashi, lignes, bandes ; à l'identique du port Python de candl sur 2 494 jours) portefeuille tendance (volatilité, positions, replay) et wallet Solana (positions perps telles que perps-api les renvoie, soldes, prix, ordres de rééquilibrage), décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
 
 ```sh
 cd Packages/TradingCore

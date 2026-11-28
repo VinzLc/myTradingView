@@ -23,6 +23,30 @@ struct SignalsView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        WalletView()
+                    } label: {
+                        HStack {
+                            Label(app.wallet.isValid ? "Mon wallet \(app.wallet.shortAddress)" : "Relier mon wallet",
+                                  systemImage: "wallet.bifold")
+                            Spacer()
+                            if let value = app.wallet.portfolioValue {
+                                Text(AllocationText.dollars(value)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if app.wallet.isValid {
+                        PerpPositionsList(wallet: app.wallet)
+                    }
+                } header: {
+                    Text("Mes positions Jupiter")
+                } footer: {
+                    Text(app.wallet.isValid
+                         ? "Positions perps lues toutes les 30 s, en lecture seule ; une notification si l'une s'approche à moins de 3 % de sa liquidation."
+                         : "Colle l'adresse de ton wallet Solana pour suivre tes positions perps et tes soldes. Lecture seule : l'app ne peut rien signer.")
+                }
+
+                Section {
                     Toggle("Surveiller BTC, SOL et JUP", isOn: $signals.isEnabled)
                     Picker("Unité de temps", selection: $signals.timeframe) {
                         ForEach(timeframeChoices) { timeframe in

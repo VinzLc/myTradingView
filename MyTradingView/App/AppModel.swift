@@ -40,6 +40,8 @@ final class AppModel {
     let signals: SignalCenter
     /// The trend portfolio on BTC, ETH and SOL.
     let allocation: AllocationCenter
+    /// The user's Solana wallet, read only.
+    let wallet: WalletStore
 
     /// Watchlist row selected in the sidebar.
     var selection: Instrument.ID? {
@@ -78,12 +80,14 @@ final class AppModel {
         search = SymbolSearchModel(providers: providers)
         signals = SignalCenter(providers: providers, notifier: alerts.notifier)
         allocation = AllocationCenter(providers: providers, notifier: alerts.notifier)
+        wallet = WalletStore(notifier: alerts.notifier)
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "app.appearance") ?? "") ?? .dark
         compactColumn = .detail
         selection = (chart.instrument ?? watchlist.items.first)?.id
         alerts.notifier.onOpenInstrument = { [weak self] id, timeframe in
             self?.openInstrument(withID: id, timeframe: timeframe)
         }
+        allocation.walletValue = { [weak self] in self?.wallet.portfolioValue }
         signals.trendSettings = { [weak self] in
             self?.chart.indicators.first { $0.kind == .trend }.map(TrendSettings.init) ?? TrendSettings()
         }
@@ -117,6 +121,7 @@ final class AppModel {
         alerts.setFeedsActive(true)
         signals.start()
         allocation.start()
+        wallet.start()
     }
 
     func setActive(_ active: Bool) {
@@ -124,6 +129,7 @@ final class AppModel {
         folderSync.setActive(active)
         signals.setActive(active)
         allocation.setActive(active)
+        wallet.setActive(active)
         #if os(iOS)
         // iOS suspends background apps anyway. On Mac, quotes and zone feeds keep
         // flowing so that alerts are still checked while the window is hidden or closed.

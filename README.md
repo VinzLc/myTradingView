@@ -42,7 +42,12 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 - **Alertes de zone Trend** : « préviens-moi quand le prix touche la couleur X, sur l'unité de temps T, pour l'actif A » (ex. SOL en 83m, zone −3 émeraude). Mode « une seule fois » (à l'entrée dans la zone) ou « une fois par bougie ». Chaque couple actif / unité surveillé a son propre flux de données, indépendant du graphique affiché ; la bande visée apparaît avec une cloche de sa couleur sur l'axe des prix. Création depuis la cloche (« + » → Alerte de zone Trend) ou depuis le menu de la légende Trend.
 - Mac : vérifiées tant que l'app tourne, même fenêtre fermée. iPhone : vérifiées app ouverte ; un franchissement de prix survenu pendant que l'app dormait est signalé dès son retour, et les zones reprennent leur surveillance
 
-**Synchro iCloud** (prête, désactivée) — partage de la watchlist, des indicateurs, des dessins et des alertes entre le Mac et l'iPhone via le stockage clé-valeur iCloud. Apple réserve la capability iCloud au programme Apple Developer **payant** : avec une équipe personnelle (gratuite), la synchro reste inactive et les Réglages de l'app affichent « Indisponible ». Voir « Activer iCloud » plus bas.
+**Synchro Mac ↔ iPhone par iCloud Drive** (gratuite) — Réglages → Synchronisation → « Choisir le dossier iCloud Drive… », en choisissant le même dossier sur chaque appareil (par exemple iCloud Drive › MyTradingView). Sont partagés : la watchlist, les indicateurs, les unités de temps, les dessins et les alertes.
+- Chaque appareil n'écrit que son propre fichier dans le dossier : iCloud Drive n'a jamais de conflit à résoudre.
+- À l'ouverture de l'app, puis toutes les 15 s, chaque appareil lit les fichiers des autres et garde, donnée par donnée, la version modifiée le plus récemment.
+- Quand un deuxième appareil rejoint un dossier qui contient déjà des données, l'app demande lesquelles garder.
+
+La synchro par le stockage clé-valeur iCloud, plus immédiate, reste prête pour un compte développeur payant (voir « Activer iCloud » plus bas) : Apple réserve la capability iCloud au programme Apple Developer payant.
 
 **Marchés**
 - Crypto via **Binance** (sans clé, temps réel)
@@ -111,7 +116,8 @@ MyTradingView/              App SwiftUI (une seule cible Mac + iOS)
   Chart/                    Moteur de graphique : rendu Canvas, géométrie, gestes, légendes,
                             contrôles de dessin, thème
   Features/                 Écrans : Chart (+ dessins, indicateurs), Watchlist, Alerts, Search, Settings
-  Support/                  Persistance (UserDefaults), synchro iCloud, couleurs, formats de date
+  Support/                  Persistance (UserDefaults), synchro (dossier iCloud Drive, ou iCloud),
+                            couleurs, formats de date
 Packages/TradingCore/       Package Swift sans UI, testable en ligne de commande
   Models/                   Candle, Timeframe, Instrument, Quote
   Data/                     Fournisseurs Binance et Yahoo (REST + WebSocket), traitement des bougies,
@@ -119,6 +125,7 @@ Packages/TradingCore/       Package Swift sans UI, testable en ligne de commande
   Indicators/               Calculs d'analyse technique, moteur d'indicateurs, zones Trend
   Drawings/                 Dessins ancrés en temps / prix, niveaux de Fibonacci
   Alerts/                   Alertes de prix et de zone Trend (détection des franchissements)
+  Sync/                     Fichiers de synchro par appareil et règle de fusion (la plus récente gagne)
   Liquidity/                Heatmap de liquidations estimée (modèle sur l'open interest),
                             API publique des futures Binance (open interest, liquidations en direct)
   Chart/                    Viewport (zoom / défilement), correspondance temps ↔ barre,
@@ -132,7 +139,7 @@ Config/                     Info.plist (120 Hz), entitlements (sandbox macOS, iC
 
 ## Tests
 
-Le cœur (`TradingCore`) a 83 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
+Le cœur (`TradingCore`) a 89 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
 
 ```sh
 cd Packages/TradingCore
@@ -145,7 +152,7 @@ LIVE_TESTS=1 swift test       # + appels réels Binance / Yahoo
 - **Yahoo Finance** est une API non officielle et gratuite, adaptée à un usage personnel. Les cours peuvent être différés selon la place de cotation. L'historique intraday est limité par Yahoo : environ 30 jours en 1m, 60 jours de 2m à 30m, 2 ans en 1h — ce qui limite aussi les unités construites dessus (ex. 83m sur une action : ~30 jours ; 184m : ~60 jours). En crypto (Binance), pas de limite.
 - **Trend** : calcul déduit de l'apparence et des réglages de ton script TradingView ; avec le code Pine du script, il peut être aligné exactement.
 - **Binance** : les cours viennent des paires spot, via les points d'accès publics de données de marché. La heatmap de liquidations utilise en plus les données publiques des contrats perpétuels USDT ; Binance ne garde que 30 jours d'historique d'open interest, d'où la période maximale de 30 jours.
-- **Synchro** : en cas de modifications simultanées sur les deux appareils, la plus récente l'emporte (comportement du stockage clé-valeur iCloud).
+- **Synchro** : si une même donnée (la watchlist, par exemple) est modifiée sur les deux appareils entre deux synchros, la modification la plus récente l'emporte. Sur iPhone, la synchro se fait l'app ouverte. iCloud Drive met de quelques secondes à environ une minute pour transmettre un changement.
 - « TradingView » est une marque déposée : il faudra renommer l'app si elle est un jour distribuée.
 
 ## Prochaines étapes possibles

@@ -32,7 +32,10 @@ final class AppModel {
     let alerts: AlertCenter
     let chart: ChartModel
     let search: SymbolSearchModel
+    /// iCloud key-value sync: needs the paid Apple Developer Program.
     let cloud = CloudSync()
+    /// Sync through an iCloud Drive folder: works with a free account.
+    let folderSync = FolderSync()
 
     /// Watchlist row selected in the sidebar.
     var selection: Instrument.ID? {
@@ -72,12 +75,19 @@ final class AppModel {
         alerts.notifier.onOpenInstrument = { [weak self] id, timeframe in
             self?.openInstrument(withID: id, timeframe: timeframe)
         }
-        cloud.register(WatchlistStore.storageKey) { [weak self] in self?.watchlist.reload() }
-        cloud.register(ChartModel.indicatorsStorageKey) { [weak self] in self?.chart.reloadIndicators() }
-        cloud.register(ChartModel.timeframesStorageKey) { [weak self] in self?.chart.reloadFavorites() }
-        cloud.register(DrawingStore.storageKey) { [weak self] in self?.chart.reloadDrawings() }
-        cloud.register(AlertCenter.storageKey) { [weak self] in self?.alerts.reload() }
-        cloud.register(AlertCenter.trendStorageKey) { [weak self] in self?.alerts.reloadTrendAlerts() }
+        // Data shared between the user's devices, and how to reload it after a change elsewhere.
+        let synced: [(String, () -> Void)] = [
+            (WatchlistStore.storageKey, { [weak self] in self?.watchlist.reload() }),
+            (ChartModel.indicatorsStorageKey, { [weak self] in self?.chart.reloadIndicators() }),
+            (ChartModel.timeframesStorageKey, { [weak self] in self?.chart.reloadFavorites() }),
+            (DrawingStore.storageKey, { [weak self] in self?.chart.reloadDrawings() }),
+            (AlertCenter.storageKey, { [weak self] in self?.alerts.reload() }),
+            (AlertCenter.trendStorageKey, { [weak self] in self?.alerts.reloadTrendAlerts() }),
+        ]
+        for (key, reload) in synced {
+            cloud.register(key, reload: reload)
+            folderSync.register(key, reload: reload)
+        }
     }
 
     /// Starts network activity once the UI is on screen.
@@ -85,6 +95,7 @@ final class AppModel {
         guard !started else { return }
         started = true
         cloud.start()
+        folderSync.start()
         if let instrument = chart.instrument ?? watchlist.items.first {
             chart.show(instrument)
         } else {
@@ -96,6 +107,7 @@ final class AppModel {
 
     func setActive(_ active: Bool) {
         chart.setActive(active)
+        folderSync.setActive(active)
         #if os(iOS)
         // iOS suspends background apps anyway. On Mac, quotes and zone feeds keep
         // flowing so that alerts are still checked while the window is hidden or closed.

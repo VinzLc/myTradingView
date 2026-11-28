@@ -50,7 +50,7 @@ final class CloudSync {
 
     func start() {
         guard status == .off else { return }
-        Persistence.onSave = { [weak self] key, data in
+        Persistence.addSaveObserver { [weak self] key, data in
             self?.push(data, forKey: key)
         }
         guard FileManager.default.ubiquityIdentityToken != nil else {

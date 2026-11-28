@@ -53,6 +53,8 @@ final class AppModel {
     var isSettingsPresented = false
     var isAlertsPresented = false
     var isSignalsPresented = false
+    /// Plan of a signal opened from the chart.
+    var presentedPlan: PlanRequest?
     var isTimeframesPresented = false
     /// Alert being created from the chart (presented as a sheet).
     var alertDraft: AlertDraft?
@@ -138,6 +140,12 @@ final class AppModel {
         alertDraft = makeAlertDraft(price: price)
     }
 
+    /// Shows the Jupiter plan of a signal of the displayed chart.
+    func showPlan(of signal: TradeSignal) {
+        guard let instrument = chart.instrument else { return }
+        presentedPlan = PlanRequest(instrumentID: instrument.id, timeframe: chart.timeframe, signal: signal)
+    }
+
     func openInstrument(withID id: Instrument.ID, timeframe: Timeframe? = nil) {
         let known = watchlist.instrument(withID: id)
             ?? SignalCenter.instruments.first { $0.id == id }
@@ -177,4 +185,13 @@ final class AppModel {
         indicatorToEdit = id
         isIndicatorsPresented = true
     }
+}
+
+/// A signal whose plan is presented.
+struct PlanRequest: Identifiable, Hashable {
+    var instrumentID: Instrument.ID
+    var timeframe: Timeframe
+    var signal: TradeSignal
+
+    var id: String { "\(instrumentID)|\(timeframe.label)|\(signal.side.rawValue)|\(Int(signal.barTime))" }
 }

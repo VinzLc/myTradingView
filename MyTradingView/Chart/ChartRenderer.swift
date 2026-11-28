@@ -40,6 +40,24 @@ struct ChartRenderInput {
     var barCountdown: String?
     /// Sniper signals to mark under / above their bars.
     var signals: [TradeSignal] = []
+    /// Plan of the last signal, drawn while it runs.
+    var plan: ChartPlan?
+}
+
+/// A signal's Jupiter plan on the chart, like a position tool: from the entry, a green zone
+/// up to the TP and a red one down to the liquidation, over the plan's bars.
+struct ChartPlan: Equatable {
+    var isLong: Bool
+    var entry: Double
+    var target: Double
+    var liquidation: Double
+    /// Start of the first bar of the plan (the entry is the signal bar's close) and end of its last.
+    var start: TimeInterval
+    var end: TimeInterval
+    var leverage: Double
+
+    static let targetColor = Color(hex: "#22AB94")
+    static let liquidationColor = Color(hex: "#F23645")
 }
 
 struct LiquidityLayer {
@@ -162,8 +180,10 @@ struct ChartRenderer {
         }
         if input.showVolume { drawVolume(&main, range: range) }
         drawOverlayFills(&main, range: range, scale: mainScale)
+        drawPlanZones(&main)
         drawSeries(&main, range: range, scale: mainScale)
         drawOverlayLines(&main, range: range, scale: mainScale)
+        drawPlanLines(&main)
         drawSignals(&main)
         if let liquidity = input.liquidity {
             drawLiquidationEvents(&main, liquidity)
@@ -644,6 +664,64 @@ struct ChartRenderer {
         }
     }
 
+    // MARK: Plan
+
+    /// Horizontal span of the plan: from the signal bar's close to its last bar's close.
+    private func planSpan(_ plan: ChartPlan) -> ClosedRange<CGFloat>? {
+        let geo = input.geometry
+        let half = (geo.x(forTime: plan.start) - geo.x(forTime: plan.start - input.timeframe.seconds)) / 2
+        let left = geo.x(forTime: plan.start) - half
+        let right = geo.x(forTime: plan.end) - half
+        guard right > 0, left < layout.plotWidth, right > left else { return nil }
+        return max(0, left)...min(layout.plotWidth, right)
+    }
+
+    private func drawPlanZones(_ context: inout GraphicsContext) {
+        guard let plan = input.plan, let span = planSpan(plan) else { return }
+        let geo = input.geometry
+        let entry = geo.y(forPrice: plan.entry)
+        for (price, color) in [(plan.target, ChartPlan.targetColor), (plan.liquidation, ChartPlan.liquidationColor)] {
+            let y = geo.y(forPrice: price)
+            let rect = CGRect(x: span.lowerBound, y: min(entry, y), width: span.upperBound - span.lowerBound, height: abs(y - entry))
+            context.fill(Path(rect), with: .color(color.opacity(0.13)))
+        }
+    }
+
+    private func drawPlanLines(_ context: inout GraphicsContext) {
+        guard let plan = input.plan, let span = planSpan(plan) else { return }
+        let geo = input.geometry
+        func line(_ price: Double, _ color: Color, dash: [CGFloat]) {
+            let y = crisp(geo.y(forPrice: price))
+            var path = Path()
+            path.move(to: CGPoint(x: span.lowerBound, y: y))
+            path.addLine(to: CGPoint(x: span.upperBound, y: y))
+            context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 1, dash: dash))
+        }
+        line(plan.entry, theme.secondaryText, dash: [])
+        line(plan.target, ChartPlan.targetColor, dash: [5, 3])
+        line(plan.liquidation, ChartPlan.liquidationColor, dash: [5, 3])
+        // Labels inside the zones, kept on screen: the liquidation is often far below.
+        let sign: Double = plan.isLong ? 1 : -1
+        let targetMove = sign * (plan.target - plan.entry) / plan.entry * 100
+        let liquidationMove = sign * (plan.liquidation - plan.entry) / plan.entry * 100
+        let labels: [(String, Double, Color)] = [
+            ("TP \(PriceFormat.percent(targetMove))", plan.target, ChartPlan.targetColor),
+            ("Liq. \(PlanText.leverage(plan.leverage)) \(PriceFormat.percent(liquidationMove))", plan.liquidation, ChartPlan.liquidationColor),
+        ]
+        let entryY = geo.y(forPrice: plan.entry)
+        for (text, price, color) in labels {
+            let y = geo.y(forPrice: price)
+            let towardEntry: CGFloat = y < entryY ? 1 : -1
+            let resolved = context.resolve(Text(text).font(.system(size: 10, weight: .semibold).monospacedDigit()).foregroundStyle(color))
+            let size = resolved.measure(in: CGSize(width: 300, height: 40))
+            let labelY = min(max(y + towardEntry * (size.height / 2 + 3), layout.main.minY + size.height / 2 + 2),
+                             layout.main.maxY - size.height / 2 - 2)
+            let point = CGPoint(x: span.lowerBound + 4, y: labelY)
+            guard !CGRect(x: point.x, y: labelY - size.height / 2, width: size.width, height: size.height).intersects(input.legendFrame) else { continue }
+            context.draw(resolved, at: point, anchor: .leading)
+        }
+    }
+
     private func barIndex(at time: TimeInterval) -> Int? {
         var low = 0
         var high = candles.count - 1
@@ -801,6 +879,14 @@ struct ChartRenderer {
             let y = mainScale.y(anchor.price)
             guard y > layout.main.minY, y < layout.main.maxY else { continue }
             tag(&context, input.priceFormat.string(anchor.price), y: y, background: Color(hex: drawing.colorHex), foreground: .white)
+        }
+
+        if let plan = input.plan {
+            for (price, color) in [(plan.target, ChartPlan.targetColor), (plan.liquidation, ChartPlan.liquidationColor)] {
+                let y = mainScale.y(price)
+                guard y > layout.main.minY, y < layout.main.maxY else { continue }
+                tag(&context, input.priceFormat.string(price), y: y, background: color, foreground: .white)
+            }
         }
 
         for alert in input.alerts {

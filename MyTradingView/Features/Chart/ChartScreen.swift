@@ -14,6 +14,7 @@ struct ChartScreen: View {
 
     var body: some View {
         let chart = app.chart
+        let running = app.signals.runningPlan(for: chart.instrument, timeframe: chart.timeframe)
         VStack(spacing: 0) {
             if !isCompact {
                 ChartToolbar(compact: false)
@@ -23,7 +24,10 @@ struct ChartScreen: View {
                       alerts: app.alerts.activeAlerts(for: chart.instrument?.id),
                       zoneAlerts: app.alerts.activeTrendAlerts(for: chart.instrument?.id, timeframe: chart.timeframe),
                       signals: app.signals.signals(for: chart.instrument, timeframe: chart.timeframe),
-                      onShowSignals: { app.isSignalsPresented = true }) { price in
+                      plan: running.map { chartPlan($0, timeframe: chart.timeframe) },
+                      planResult: running?.outcome.map(PlanText.result),
+                      onShowSignals: { app.isSignalsPresented = true },
+                      onShowPlan: { app.showPlan(of: $0) }) { price in
                 app.newAlert(price: price)
             }
             if isCompact {
@@ -72,6 +76,13 @@ struct ChartScreen: View {
                 }
             }
         }
+    }
+
+    private func chartPlan(_ running: SignalCenter.RunningPlan, timeframe: Timeframe) -> ChartPlan {
+        ChartPlan(isLong: running.signal.side == .long, entry: running.signal.price, target: running.targetPrice,
+                  liquidation: running.liquidationPrice, start: running.signal.barTime + timeframe.seconds,
+                  end: running.signal.barTime + Double(SignalCenter.followedBars + 1) * timeframe.seconds,
+                  leverage: running.leverage)
     }
 }
 

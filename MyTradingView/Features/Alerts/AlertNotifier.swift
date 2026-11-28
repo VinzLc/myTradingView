@@ -49,7 +49,8 @@ final class AlertNotifier: NSObject, UNUserNotificationCenterDelegate {
              identifier: "signal-\(instrument.id)-\(signal.side.rawValue)-\(Int(signal.barTime))")
     }
 
-    private func post(title: String, body: String, instrumentID: String, timeframe: Timeframe?, identifier: String) {
+    /// Posts a notification that opens the chart of `instrumentID` when tapped.
+    func post(title: String, body: String, instrumentID: String, timeframe: Timeframe?, identifier: String) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

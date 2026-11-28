@@ -10,7 +10,11 @@ struct ChartView: View {
     var zoneAlerts: [TrendAlert] = []
     /// Sniper signals of the displayed symbol on this timeframe (markers and banner).
     var signals: [TradeSignal] = []
+    /// Plan of the last signal while it runs, and how it ended if it did ("TP touché · +8 %").
+    var plan: ChartPlan?
+    var planResult: String?
     var onShowSignals: (() -> Void)?
+    var onShowPlan: ((TradeSignal) -> Void)?
     var onCreateAlert: ((Double) -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
@@ -26,7 +30,7 @@ struct ChartView: View {
             let layout = model.layout(for: proxy.size, compact: isCompact)
             let input = model.renderInput(layout: layout, theme: theme, displayScale: displayScale,
                                           compact: isCompact, alerts: alerts, zoneAlerts: zoneAlerts,
-                                          legendFrame: legendFrame, signals: signals)
+                                          legendFrame: legendFrame, signals: signals, plan: plan)
 
             ZStack(alignment: .topLeading) {
                 if model.showCountdown {
@@ -103,23 +107,34 @@ struct ChartView: View {
             .onEnded { _ in interaction.magnifyEnded() }
     }
 
-    /// "▲ LONG potentiel niveau 3" when one of the last two closed bars gave a signal.
+    /// "▲ LONG potentiel niveau 3" with its plan while it runs (or when one of the last two
+    /// closed bars gave a signal): opens the plan.
     @ViewBuilder
     private func signalBanner(layout: ChartLayout) -> some View {
         let bars = model.candles
         if model.activeTool == nil, model.selectedDrawingID == nil, bars.count > 3, let signal = signals.last,
-           signal.barTime >= bars[bars.count - 3].time {
+           plan != nil || signal.barTime >= bars[bars.count - 3].time {
             Button {
-                onShowSignals?()
+                if let onShowPlan, plan != nil { onShowPlan(signal) } else { onShowSignals?() }
             } label: {
-                SignalBadge(signal: signal)
-                    .scaleEffect(1.15)
-                    .padding(6)
-                    .contentShape(Rectangle())
+                VStack(spacing: 3) {
+                    SignalBadge(signal: signal)
+                        .scaleEffect(1.15)
+                    if let plan {
+                        Text(planResult ?? "TP \(model.priceFormat.string(plan.target)) · \(PlanText.leverage(plan.leverage)) · voir le plan")
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Color.black.opacity(0.6), in: Capsule())
+                    }
+                }
+                .padding(6)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Voir les signaux")
-            .position(x: layout.plotWidth / 2, y: layout.main.maxY - 22)
+            .help(plan == nil ? "Voir les signaux" : "Voir le plan Jupiter")
+            .position(x: layout.plotWidth / 2, y: layout.main.maxY - (plan == nil ? 22 : 32))
         }
     }
 

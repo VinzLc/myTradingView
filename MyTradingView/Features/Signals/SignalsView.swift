@@ -23,10 +23,17 @@ struct SignalsView: View {
                         }
                         Text("Jamais").tag(SignalCenter.neverNotify)
                     }
+                    Picker("Levier des plans", selection: $signals.preferredLeverage) {
+                        Text("Selon l'historique").tag(Double?.none)
+                        ForEach(SignalCenter.leverageChoices, id: \.self) { value in
+                            Text(PlanText.leverage(value)).tag(Double?.some(value))
+                        }
+                    }
+                    Toggle("Suivre les plans", isOn: $signals.followsPlans)
                 } header: {
                     Text("Réglages")
                 } footer: {
-                    Text("Sur Mac, la surveillance continue en arrière-plan ; sur iPhone, elle a lieu l'app ouverte. Les repères ▲ ▼ apparaissent sur le graphique dans cette unité de temps.")
+                    Text("Chaque signal vient avec un plan Jupiter : TP, levier, liquidation. « Selon l'historique » prend le levier qui a le mieux marché sur les signaux passés ; sans avantage mesuré, x10 (moins si x10 avait liquidé plus d'un signal sur 20). Suivre les plans : une notification quand un signal notifié touche son TP, sa liquidation ou la fin de son plan. Sur Mac, la surveillance continue en arrière-plan ; sur iPhone, elle a lieu l'app ouverte.")
                 }
 
                 if signals.isEnabled {
@@ -60,14 +67,16 @@ struct SignalsView: View {
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(signals.journal) { record in
-                            JournalRow(record: record) { open(record.instrumentID, timeframe: record.timeframe) }
+                            NavigationLink(value: record) {
+                                JournalRow(record: record)
+                            }
                         }
                         Button("Effacer le journal", role: .destructive) { signals.clearJournal() }
                     }
                 } header: {
                     Text("Journal")
                 } footer: {
-                    Text("Après chaque signal : plus grand mouvement en ta faveur / contre toi, sur les \(SignalCenter.followedBars) bougies suivantes. De quoi juger les niveaux avant de s'y fier.")
+                    Text("Après chaque signal : résultat de son plan sur la mise, et plus grand mouvement en ta faveur / contre toi sur les \(SignalCenter.followedBars) bougies suivantes. Touche un signal pour voir son plan.")
                 }
 
                 Section {
@@ -80,6 +89,11 @@ struct SignalsView: View {
             }
             .formStyle(.grouped)
             .navigationTitle("Signaux")
+            .navigationDestination(for: SignalRecord.self) { record in
+                PlanView(instrumentID: record.instrumentID, timeframe: record.timeframe, signal: record.signal) {
+                    open(record.instrumentID, timeframe: record.timeframe)
+                }
+            }
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -125,6 +139,12 @@ struct SignalsView: View {
 
     Les liquidations sont une estimation (open interest Binance), le Trend utilise les réglages \
     de l'indicateur du graphique. Ce sont des repères à vérifier, pas des ordres.
+
+    Plan Jupiter : le TP et le levier sont choisis en rejouant tous les signaux des 30 derniers \
+    jours (BTC, SOL et JUP, ramenés à la volatilité du moment) avec les frais et les règles de \
+    liquidation de Jupiter. Le levier ne dépasse pas celui qui aurait liquidé plus d'un signal \
+    sur 20, et n'est conseillé que si le plan a gagné de façon nette, sur les signaux anciens \
+    comme récents.
     """
 }
 
@@ -166,29 +186,44 @@ private struct StatusRow: View {
 
 private struct JournalRow: View {
     let record: SignalRecord
-    let onOpen: () -> Void
 
     var body: some View {
-        Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    SignalBadge(signal: record.signal)
-                    Spacer()
-                    Text(Date(timeIntervalSince1970: record.signal.barTime + record.timeframe.seconds),
-                         format: .dateTime.day().month().hour().minute())
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Text("\(record.symbol) · \(record.timeframe.label) · \(format.string(record.signal.price))")
-                    .font(.subheadline.weight(.medium))
-                Text(SignalText.reasons(record.signal, format: format).joined(separator: " · "))
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                SignalBadge(signal: record.signal)
+                Spacer()
+                Text(Date(timeIntervalSince1970: record.signal.barTime + record.timeframe.seconds),
+                     format: .dateTime.day().month().hour().minute())
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                outcome
             }
-            .contentShape(Rectangle())
+            Text("\(record.symbol) · \(record.timeframe.label) · \(format.string(record.signal.price))")
+                .font(.subheadline.weight(.medium))
+            Text(SignalText.reasons(record.signal, format: format).joined(separator: " · "))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            planLine
+            outcome
         }
-        .buttonStyle(.plain)
+    }
+
+    /// "Plan x10 · TP 184.10 · liq. 166.50 — TP touché · +2.4 %"
+    @ViewBuilder
+    private var planLine: some View {
+        if let plan = record.plan {
+            HStack(spacing: 6) {
+                Text("Plan \(PlanText.leverage(plan.leverage)) · TP \(format.string(plan.targetPrice)) · liq. \(format.string(plan.liquidationPrice))")
+                    .foregroundStyle(.secondary)
+                if let result = record.outcome {
+                    Text(PlanText.result(result))
+                        .foregroundStyle(Color(hex: result.returnOnDeposit >= 0 ? "#22AB94" : "#F23645"))
+                } else if record.barsFollowed < SignalCenter.followedBars {
+                    Text("en cours").foregroundStyle(.secondary)
+                }
+            }
+            .font(.caption.monospacedDigit())
+            .lineLimit(2)
+        }
     }
 
     private var format: PriceFormat {

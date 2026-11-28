@@ -48,6 +48,20 @@ struct RootView: View {
             SignalsView()
                 .environment(app)
         }
+        .sheet(item: $app.presentedPlan) { request in
+            NavigationStack {
+                PlanView(instrumentID: request.instrumentID, timeframe: request.timeframe, signal: request.signal)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("OK") { app.presentedPlan = nil }
+                        }
+                    }
+            }
+            .environment(app)
+            #if os(macOS)
+            .frame(minWidth: 480, minHeight: 600)
+            #endif
+        }
         .sheet(item: $app.alertDraft) { draft in
             AlertEditorSheet(draft: draft)
                 .environment(app)

@@ -28,9 +28,13 @@ public struct TradeSignal: Codable, Hashable, Sendable {
     public var target: Double
     public var targetRatio: Double
     public var targetPrice: Double?
+    /// Trend unit (distance between two bands) at the signal bar, which scales its trade plan.
+    /// Nil for signals recorded before it was kept.
+    public var unit: Double?
 
     public init(side: Side, level: Int, barTime: TimeInterval, price: Double, zone: Int, swept: Double,
-                sweepRatio: Double, rejection: Bool, target: Double, targetRatio: Double, targetPrice: Double?) {
+                sweepRatio: Double, rejection: Bool, target: Double, targetRatio: Double, targetPrice: Double?,
+                unit: Double? = nil) {
         self.side = side
         self.level = level
         self.barTime = barTime
@@ -42,6 +46,7 @@ public struct TradeSignal: Codable, Hashable, Sendable {
         self.target = target
         self.targetRatio = targetRatio
         self.targetPrice = targetPrice
+        self.unit = unit
     }
 }
 
@@ -248,7 +253,8 @@ public enum SignalEngine {
         let signal = TradeSignal(side: side, level: level, barTime: bar.time, price: bar.close,
                                  zone: zone, swept: swept, sweepRatio: sweepRatio, rejection: rejection,
                                  target: target, targetRatio: targetRatio,
-                                 targetPrice: isLong ? liquidity.targetAbove[i] : liquidity.targetBelow[i])
+                                 targetPrice: isLong ? liquidity.targetAbove[i] : liquidity.targetBelow[i],
+                                 unit: unit[i])
         return (points, signal)
     }
 }

@@ -30,8 +30,17 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 - Points : zone ±2 / ±3 / ±4 → 1 / 2 / 3 ; liquidations balayées par la bougie ou la précédente → 1, ou 2 si c'est une cascade ; mèche de rejet → 1 ; liquidations du camp opposé à portée → 1 ; prix qui longe déjà la bande → −1. Niveau = points − 1.
 - La couleur commande : ±2 plafonne au niveau 3, ±3 au niveau 4, seul ±4 atteint 5. Sans mèche de rejet, le niveau reste à 2 au plus.
 - Repères ▲ ▼ avec leur niveau sur le graphique, bannière quand une des deux dernières bougies a donné un signal, notification à partir du niveau choisi (3 par défaut).
-- Journal des signaux, avec le plus grand mouvement en ta faveur et contre toi sur les 8 bougies suivantes. Bilan par niveau sur la période analysée, pour juger les réglages.
+- Journal des signaux, avec le plus grand mouvement en ta faveur et contre toi sur les 8 bougies suivantes. Bilan par niveau sur la période analysée (30 jours de 15m à 1h, 10 jours sous 15m), pour juger les réglages.
 - Le Trend utilisé est celui du graphique (mêmes réglages). Les liquidations sont l'estimation décrite plus haut : ce sont des repères à vérifier, pas des ordres.
+
+**Plan Jupiter** — chaque signal vient avec un plan pour Jupiter Perps : TP, levier, prix de liquidation, gain au TP et perte si liquidé, sur la mise.
+- Marchés : SOL et BTC sur le pool JLP (0,06 % à l'ouverture et à la fermeture, emprunt horaire, liquidation quand il reste 1/500 de la taille, levier jusqu'à x250, TP/SL possibles) ; JUP sur les marchés bêta à carnet d'ordres (0,035 %, funding, marge de maintien 2,5 % + 0,75 % de frais de liquidation, x20 au plus, pas de TP/SL : l'app prévient au TP).
+- Le TP et le levier viennent de l'historique : chaque signal des 30 derniers jours (BTC, SOL et JUP, de niveau au moins égal à celui des notifications) est rejoué avec le plan, à la volatilité du moment (mouvements en unités Trend). Fin d'un trade rejoué : TP, liquidation (comptée d'abord si une bougie touche les deux), ou fermeture après 8 bougies.
+- Levier au plus égal à celui qui aurait liquidé un signal sur 20. Le levier et le TP ne sont conseillés que si le meilleur plan a gagné nettement : moyenne moins deux erreurs-types encore positive, sur 50 signaux au moins, et positive sur la moitié ancienne comme sur la récente. Sinon : « pas d'avantage mesuré », et x10 par défaut (ou le levier choisi dans les réglages).
+- Écran du plan (journal, bannière du graphique) : choix du TP et du levier avec, pour chacun, la part de TP atteints ou de liquidations et le résultat moyen par trade.
+- Sur le graphique : zone verte de l'entrée au TP, rouge jusqu'à la liquidation, sur les 8 bougies du plan, et étiquettes sur l'axe des prix.
+- Suivi : le journal note comment chaque plan finit (TP, liquidation, fin du plan) ; notification à la fin du plan d'un signal notifié, dès que le prix touche le TP ou la liquidation, même en cours de bougie.
+- Constat au 28/11/2026, sur 535 signaux en 15m : aucun couple TP / levier n'aurait battu les frais. Les signaux ont besoin d'un meilleur réglage avant d'engager de l'argent.
 
 **Autres indicateurs** — SMA, EMA, Bollinger, VWAP, RSI, MACD, Stochastique, ATR (conventions Pine Script : EMA/RMA amorcées par une SMA, écart-type de population…). Période, couleur et visibilité sont réglables et sauvegardées.
 
@@ -135,7 +144,7 @@ Packages/TradingCore/       Package Swift sans UI, testable en ligne de commande
   Drawings/                 Dessins ancrés en temps / prix, niveaux de Fibonacci
   Alerts/                   Alertes de prix et de zone Trend (détection des franchissements)
   Sync/                     Fichiers de synchro par appareil et règle de fusion (la plus récente gagne)
-  Signals/                  Moteur de signaux sniper (zones Trend × liquidations), niveaux 1 à 5
+  Signals/                  Moteur de signaux sniper (zones Trend × liquidations), niveaux 1 à 5 ; marchés Jupiter et plans de trade
   Liquidity/                Heatmap de liquidations estimée (modèle sur l'open interest),
                             API publique des futures Binance (open interest, liquidations en direct)
   Chart/                    Viewport (zoom / défilement), correspondance temps ↔ barre,
@@ -149,7 +158,7 @@ Config/                     Info.plist (120 Hz), entitlements (sandbox macOS, iC
 
 ## Tests
 
-Le cœur (`TradingCore`) a 104 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, heure de fermeture des bougies (séances, week-ends, changement d'heure), moteur de signaux, décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
+Le cœur (`TradingCore`) a 117 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, heure de fermeture des bougies (séances, week-ends, changement d'heure), moteur de signaux, plans Jupiter (liquidation selon les formules de Jupiter, trades rejoués, levier sûr, verdict), décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
 
 ```sh
 cd Packages/TradingCore

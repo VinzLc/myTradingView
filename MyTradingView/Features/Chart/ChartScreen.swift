@@ -154,6 +154,7 @@ struct ChartToolbar: View {
                 .pickerStyle(.inline)
                 Divider()
                 Toggle("Volume", isOn: $chart.showVolume)
+                Toggle("Compte à rebours de la bougie", isOn: $chart.showCountdown)
                 Divider()
                 Toggle("Heatmap de liquidations", isOn: $liquidity.isEnabled)
                 if liquidity.isEnabled {

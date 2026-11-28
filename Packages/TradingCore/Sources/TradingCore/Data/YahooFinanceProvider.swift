@@ -74,7 +74,7 @@ public struct YahooFinanceProvider: MarketDataProvider {
         let (candles, meta) = try await fetchWindow(symbol: symbol, interval: interval, from: start, to: now + 60, tolerant: false)
         guard let meta, !candles.isEmpty else { throw MarketDataError.noData }
         return CandleSeries(candles: candles, timeZone: meta.timeZone, pricePrecision: meta.priceHint,
-                            currency: meta.currency, sessionStart: meta.sessionStart)
+                            currency: meta.currency, sessionStart: meta.sessionStart, sessionEnd: meta.sessionEnd)
     }
 
     public func candles(symbol: String, interval: Timeframe, before date: Date, count: Int) async throws -> [Candle] {
@@ -274,6 +274,7 @@ struct YahooChartResponse: Decodable {
         struct TradingPeriods: Decodable {
             struct Period: Decodable {
                 let start: Double
+                let end: Double?
             }
             let regular: Period?
         }
@@ -285,8 +286,20 @@ struct YahooChartResponse: Decodable {
         /// Regular session opening, in seconds after local midnight (9:30 → 34 200).
         var sessionStart: TimeInterval {
             guard let start = currentTradingPeriod?.regular?.start else { return 0 }
-            let offset = TimeInterval(timeZone.secondsFromGMT(for: Date(timeIntervalSince1970: start)))
-            let local = (start + offset).truncatingRemainder(dividingBy: 86_400)
+            return localTimeOfDay(start)
+        }
+
+        /// Regular session close, in seconds after local midnight (16:00 → 57 600);
+        /// nil for markets open around the clock (crypto on Yahoo).
+        var sessionEnd: TimeInterval? {
+            guard let period = currentTradingPeriod?.regular, let end = period.end,
+                  end - period.start < 86_400 - 600 else { return nil }
+            return localTimeOfDay(end)
+        }
+
+        private func localTimeOfDay(_ time: TimeInterval) -> TimeInterval {
+            let offset = TimeInterval(timeZone.secondsFromGMT(for: Date(timeIntervalSince1970: time)))
+            let local = (time + offset).truncatingRemainder(dividingBy: 86_400)
             return local < 0 ? local + 86_400 : local
         }
     }

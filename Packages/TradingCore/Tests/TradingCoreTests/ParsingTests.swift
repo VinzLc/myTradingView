@@ -119,6 +119,8 @@ struct LiveAPITests {
         let series = try await providers.yahoo.candles(symbol: "AAPL", interval: plan.base, count: 200 * plan.factor)
         #expect(series.timeZone.identifier == "America/New_York")
         #expect(series.sessionStart == 9.5 * 3_600)
+        // 16:00, or 13:00 on early-close days (e.g. the day after Thanksgiving).
+        #expect([13 * 3_600, 16 * 3_600].contains(series.sessionEnd ?? 0))
         let bars = plan.aggregate(series.candles, timeZone: series.timeZone, sessionStart: series.sessionStart)
         #expect(bars.count > 40)
         let times = bars.map(\.time)

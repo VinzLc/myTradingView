@@ -36,6 +36,8 @@ struct ChartRenderInput {
     var liquidity: LiquidityLayer?
     /// Area covered by the top-left legend, kept clear of labels.
     var legendFrame: CGRect = .zero
+    /// Time left before the last bar closes, shown under the last price.
+    var barCountdown: String?
 }
 
 struct LiquidityLayer {
@@ -738,7 +740,8 @@ struct ChartRenderer {
         for value in mainTicks.values {
             let y = mainScale.y(value)
             guard y > layout.main.minY + 7, y < layout.main.maxY - 7 else { continue }
-            if let lastY, abs(lastY - y) < 13 { continue }
+            // Keep clear of the last price tag (taller with the bar countdown).
+            if let lastY, y > lastY - 13, y < lastY + (input.barCountdown == nil ? 13 : 26) { continue }
             text(&context, PriceFormat.format(value, decimals: mainTicks.decimals), at: CGPoint(x: labelX, y: y),
                  anchor: .leading, color: theme.secondaryText)
         }
@@ -787,7 +790,7 @@ struct ChartRenderer {
 
         if let price = input.lastPrice, let lastY, lastY >= layout.main.minY, lastY <= layout.main.maxY {
             tag(&context, input.priceFormat.string(price), y: lastY, background: lastColor,
-                foreground: input.lastIsUp ? theme.upText : theme.downText)
+                foreground: input.lastIsUp ? theme.upText : theme.downText, subtitle: input.barCountdown)
         }
     }
 
@@ -859,12 +862,23 @@ struct ChartRenderer {
     }
 
     /// Colored label pinned on the price axis.
-    private func tag(_ context: inout GraphicsContext, _ string: String, y: CGFloat, background: Color, foreground: Color) {
+    /// Value tag on the price axis, centered on `y`; an optional second line (the bar
+    /// countdown) extends it downwards so that the value stays level with its line.
+    private func tag(_ context: inout GraphicsContext, _ string: String, y: CGFloat, background: Color, foreground: Color,
+                     subtitle: String? = nil) {
         let resolved = context.resolve(Text(string).font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundStyle(foreground))
         let size = resolved.measure(in: CGSize(width: 300, height: 40))
+        let second = subtitle.map {
+            context.resolve(Text($0).font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(foreground.opacity(0.8)))
+        }
+        let secondSize = second?.measure(in: CGSize(width: 300, height: 40)) ?? .zero
         let rect = CGRect(x: layout.plotWidth + 1, y: y - size.height / 2 - 2,
-                          width: max(layout.priceAxisWidth - 2, size.width + 12), height: size.height + 4)
+                          width: max(layout.priceAxisWidth - 2, size.width + 12, secondSize.width + 12),
+                          height: size.height + 4 + (second == nil ? 0 : secondSize.height + 1))
         context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(background))
         context.draw(resolved, at: CGPoint(x: rect.minX + 6, y: y), anchor: .leading)
+        if let second {
+            context.draw(second, at: CGPoint(x: rect.minX + 6, y: y + size.height / 2 + 1), anchor: .topLeading)
+        }
     }
 }

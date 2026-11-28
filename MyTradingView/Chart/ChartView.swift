@@ -26,8 +26,20 @@ struct ChartView: View {
                                           legendFrame: legendFrame)
 
             ZStack(alignment: .topLeading) {
-                Canvas(opaque: true) { context, _ in
-                    ChartRenderer(input: input).draw(&context)
+                if model.showCountdown {
+                    // Redrawn every second for the countdown under the last price.
+                    TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: 1)) { timeline in
+                        let countdown = model.barCountdown(at: timeline.date)
+                        Canvas(opaque: true) { context, _ in
+                            var frame = input
+                            frame.barCountdown = countdown
+                            ChartRenderer(input: frame).draw(&context)
+                        }
+                    }
+                } else {
+                    Canvas(opaque: true) { context, _ in
+                        ChartRenderer(input: input).draw(&context)
+                    }
                 }
                 ChartLegendView(model: model, layout: layout, theme: theme) { legendFrame = $0 }
                 statusOverlay(layout: layout, theme: theme)

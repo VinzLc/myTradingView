@@ -40,6 +40,7 @@ final class ChartModel {
         static let timeframe = "chart.timeframe"
         static let style = "chart.style"
         static let volume = "chart.showVolume"
+        static let countdown = "chart.countdown"
         static let indicators = ChartModel.indicatorsStorageKey
         static let timeframes = ChartModel.timeframesStorageKey
         static let timeZone = "chart.timeZoneMode"
@@ -75,6 +76,10 @@ final class ChartModel {
     }
     var showVolume: Bool {
         didSet { UserDefaults.standard.set(showVolume, forKey: Keys.volume) }
+    }
+    /// Time left before the last bar closes, under the last price.
+    var showCountdown: Bool {
+        didSet { UserDefaults.standard.set(showCountdown, forKey: Keys.countdown) }
     }
     var timeZoneMode: TimeZoneMode {
         didSet {
@@ -157,6 +162,7 @@ final class ChartModel {
     @ObservationIgnored private var baseCandles: [Candle] = []
     @ObservationIgnored private var plan = TimeframePlan(target: .h1, native: [.h1])
     @ObservationIgnored private var sessionStart: TimeInterval = 0
+    @ObservationIgnored private var sessionEnd: TimeInterval?
     @ObservationIgnored private var exchangeTimeZone: TimeZone = .gmt
     @ObservationIgnored private var historyExhausted = false
     @ObservationIgnored private var historyRetryAfter = Date.distantPast
@@ -175,6 +181,7 @@ final class ChartModel {
         timeframe = Timeframe(label: defaults.string(forKey: Keys.timeframe) ?? "") ?? .h1
         style = ChartStyle(rawValue: defaults.string(forKey: Keys.style) ?? "") ?? .candles
         showVolume = defaults.object(forKey: Keys.volume) as? Bool ?? true
+        showCountdown = defaults.object(forKey: Keys.countdown) as? Bool ?? true
         timeZoneMode = TimeZoneMode(rawValue: defaults.string(forKey: Keys.timeZone) ?? "") ?? .local
         favoriteTimeframes = Persistence.load([Timeframe].self, forKey: Keys.timeframes) ?? Timeframe.defaultFavorites
         candlePalette = CandlePalette(rawValue: defaults.string(forKey: Keys.candlePalette) ?? "") ?? .classic
@@ -436,6 +443,7 @@ final class ChartModel {
         priceFormat = series.pricePrecision.map { PriceFormat(decimals: $0) }
             ?? .infer(fromPrice: series.candles.last?.close ?? 1, assetClass: instrument.assetClass)
         sessionStart = series.sessionStart
+        sessionEnd = series.sessionEnd
         baseCandles = series.candles
         rawCandles = rebuildFromBase()
         updateDisplayTimeZone(rebuildWeights: false)
@@ -468,6 +476,19 @@ final class ChartModel {
         viewport.barSpacing = Self.defaultBarSpacing
         manualPriceRange = nil
         scrollToLatest()
+    }
+
+    // MARK: Bar countdown
+
+    /// Time left before the last bar closes ("04:32"), or nil when it has already closed
+    /// (market closed, or the next bar not received yet).
+    func barCountdown(at date: Date) -> String? {
+        guard showCountdown, phase == .ready, let last = rawCandles.last else { return nil }
+        let close = timeframe.closeTime(ofBarStartingAt: last.time, timeZone: exchangeTimeZone,
+                                        sessionStart: sessionStart, sessionEnd: sessionEnd)
+        let remaining = close - date.timeIntervalSince1970
+        guard remaining > 0, remaining < timeframe.seconds * 1.5 + 86_400 else { return nil }
+        return BarCountdown.format(remaining)
     }
 
     // MARK: Price scale

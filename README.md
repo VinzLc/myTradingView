@@ -7,7 +7,7 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 **Graphique** (moteur maison, rendu `Canvas`, aligné au pixel)
 - Bougies, Heikin Ashi, barres OHLC, ligne, zone — volume en surimpression
 - Échelle de prix automatique, ou manuelle comme sur TradingView : en glissant sur l'axe des prix, puis en déplaçant le graphique verticalement (bouton AUTO pour revenir). Axe du temps intelligent (heures → jours → mois → années selon le zoom), étirable en glissant sur les dates
-- Crosshair avec prix et date, légende OHLC de la bougie survolée, étiquette du dernier cours
+- Crosshair avec prix et date, légende OHLC de la bougie survolée, étiquette du dernier cours avec le **compte à rebours** avant la fermeture de la bougie, y compris en unité personnalisée et à la clôture de séance des actions (désactivable dans le menu du type de graphique)
 - Historique chargé automatiquement quand on remonte dans le temps
 - Temps réel : Binance en WebSocket ; Yahoo rafraîchi toutes les 10 à 60 s selon l'unité de temps
 
@@ -139,7 +139,7 @@ Config/                     Info.plist (120 Hz), entitlements (sandbox macOS, iC
 
 ## Tests
 
-Le cœur (`TradingCore`) a 89 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
+Le cœur (`TradingCore`) a 93 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, heure de fermeture des bougies (séances, week-ends, changement d'heure), décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
 
 ```sh
 cd Packages/TradingCore

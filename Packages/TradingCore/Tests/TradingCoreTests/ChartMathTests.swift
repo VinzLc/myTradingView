@@ -90,6 +90,21 @@ struct ChartMathTests {
         #expect(PriceFormat.percent(1.234) == "+1.23 %")
     }
 
+    @Test func manualPriceScale() {
+        let range = 90.0...110.0
+        // Stretch (zoom in) and squeeze (zoom out) around the middle.
+        #expect(PriceScaling.scale(range, by: 0.5) == 95.0...105.0)
+        #expect(PriceScaling.scale(range, by: 2) == 80.0...120.0)
+        #expect(PriceScaling.scale(range, by: .nan) == range)
+        // Never collapses nor explodes.
+        let tiny = PriceScaling.scale(range, by: 1e-12)
+        #expect(tiny.upperBound > tiny.lowerBound)
+        #expect(PriceScaling.scale(range, by: 1e12).upperBound <= 100 * 51)
+        // Moving by a fraction of the span.
+        #expect(PriceScaling.shift(range, byFraction: 0.1) == 92.0...112.0)
+        #expect(PriceScaling.shift(range, byFraction: -0.5) == 80.0...100.0)
+    }
+
     @Test func shortFormats() {
         #expect(PriceFormat.abbreviated(153_030_000) == "153M")
         #expect(PriceFormat.abbreviated(15_340_000) == "15.3M")

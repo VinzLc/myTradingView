@@ -6,7 +6,10 @@ import AppKit
 
 /// Gesture state machine shared by macOS and iOS.
 ///
-/// - Drag: pans the time axis (with inertia on touch screens).
+/// - Drag: pans the time axis (with inertia on touch screens), and the prices too
+///   once the price scale is manual.
+/// - Drag on the price axis: stretches (up) or squeezes (down) the prices, which turns
+///   the auto-scale off. Drag on the time axis: stretches (right) or squeezes (left) the bars.
 /// - Pinch / trackpad magnify: zooms around the fingers.
 /// - iPhone / iPad: long-press shows the crosshair, which then follows the finger;
 ///   it stays visible after lifting and the next touch dismisses it.
@@ -21,6 +24,10 @@ final class ChartInteraction {
         case drawing
         case movingDrawing(id: UUID, original: [ChartPoint], start: CGPoint)
         case movingHandle(id: UUID, index: Int)
+        /// Dragging the price axis, from the prices displayed when the drag began.
+        case scalingPrice(start: ClosedRange<Double>)
+        /// Dragging the time axis.
+        case scalingTime
     }
 
     private var mode: Mode = .idle
@@ -28,6 +35,7 @@ final class ChartInteraction {
     private var draftStartedThisGesture = false
     private var isDragging = false
     private var lastTranslation: CGFloat = 0
+    private var lastVerticalTranslation: CGFloat = 0
     private var lastLocation: CGPoint = .zero
     private var lastMagnification: CGFloat = 1
     private var longPressTask: Task<Void, Never>?
@@ -45,7 +53,15 @@ final class ChartInteraction {
         case .idle:
             stopInertia()
             lastTranslation = 0
+            lastVerticalTranslation = 0
             tapCandidate = nil
+            if let axis = axisMode(at: value.startLocation, model: model, layout: layout) {
+                mode = axis
+                #if os(iOS)
+                model.crosshair = nil
+                #endif
+                return
+            }
             if beginDrawingInteraction(at: value.startLocation, model: model, layout: layout) { return }
             mode = .pending
             #if os(iOS)
@@ -59,18 +75,32 @@ final class ChartInteraction {
                 tapCandidate = nil
                 mode = .panning
                 model.pan(by: value.translation.width)
+                model.shiftPrice(by: value.translation.height, layout: layout)
                 lastTranslation = value.translation.width
+                lastVerticalTranslation = value.translation.height
             }
         case .panning:
             model.pan(by: value.translation.width - lastTranslation)
+            model.shiftPrice(by: value.translation.height - lastVerticalTranslation, layout: layout)
             lastTranslation = value.translation.width
+            lastVerticalTranslation = value.translation.height
         case .crosshair:
             model.crosshair = value.location
         case .pinching:
             break
         case .afterPinch:
             lastTranslation = value.translation.width
+            lastVerticalTranslation = value.translation.height
             mode = .panning
+        case .scalingPrice(let start):
+            // Up stretches the prices (zoom in), down squeezes them. A mere touch on the
+            // axis leaves the auto-scale on.
+            guard abs(value.translation.height) > 3 || !model.isAutoScale else { return }
+            model.scalePrice(from: start, by: exp(Double(value.translation.height) * 0.005))
+        case .scalingTime:
+            // Right stretches the bars (zoom in), left squeezes them; the right edge stays put.
+            model.zoom(by: exp((value.translation.width - lastTranslation) * 0.006), anchorX: layout.plotWidth)
+            lastTranslation = value.translation.width
         case .drawing:
             model.updateDraftEnd(to: value.location, layout: layout)
         case .movingDrawing(let id, let original, let start):
@@ -98,6 +128,25 @@ final class ChartInteraction {
         }
         tapCandidate = nil
         mode = .idle
+    }
+
+    /// Price axis (beside the main pane) or time axis (below the panes) under a touch.
+    private func axisMode(at location: CGPoint, model: ChartModel, layout: ChartLayout) -> Mode? {
+        if Self.isOnPriceAxis(location, layout: layout) {
+            return .scalingPrice(start: model.displayedPriceRange(layout: layout))
+        }
+        if Self.isOnTimeAxis(location, layout: layout) {
+            return .scalingTime
+        }
+        return nil
+    }
+
+    static func isOnPriceAxis(_ location: CGPoint, layout: ChartLayout) -> Bool {
+        location.x > layout.plotWidth && location.y < layout.main.maxY
+    }
+
+    static func isOnTimeAxis(_ location: CGPoint, layout: ChartLayout) -> Bool {
+        location.y > layout.plotBottom && location.x < layout.plotWidth
     }
 
     /// Touch-down when drawings are involved. Returns true when the touch is consumed.
@@ -210,8 +259,16 @@ final class ChartInteraction {
     // MARK: Scroll wheel / trackpad (macOS)
 
     #if os(macOS)
-    func scrolled(_ event: NSEvent, at location: CGPoint, model: ChartModel) {
+    func scrolled(_ event: NSEvent, at location: CGPoint, model: ChartModel, layout: ChartLayout) {
         stopInertia()
+        if Self.isOnPriceAxis(location, layout: layout) {
+            // Over the price axis: up stretches the prices, down squeezes them.
+            let delta = event.scrollingDeltaY
+            guard delta != 0 else { return }
+            let factor = event.hasPreciseScrollingDeltas ? exp(-delta * 0.006) : (delta > 0 ? 1 / 1.12 : 1.12)
+            model.scalePrice(from: model.displayedPriceRange(layout: layout), by: Double(factor))
+            return
+        }
         if event.hasPreciseScrollingDeltas {
             // Trackpad / Magic Mouse: lock the axis for the whole gesture.
             if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
@@ -237,6 +294,19 @@ final class ChartInteraction {
                 model.zoom(by: delta > 0 ? 1.12 : 1 / 1.12, anchorX: location.x)
             }
         }
+    }
+
+    /// Resize cursors over the axes, which can be dragged to scale.
+    func updateCursor(at location: CGPoint?, layout: ChartLayout) {
+        let cursor: NSCursor
+        if let location, Self.isOnPriceAxis(location, layout: layout) {
+            cursor = .resizeUpDown
+        } else if let location, Self.isOnTimeAxis(location, layout: layout) {
+            cursor = .resizeLeftRight
+        } else {
+            cursor = .arrow
+        }
+        if NSCursor.current != cursor { cursor.set() }
     }
     #endif
 }

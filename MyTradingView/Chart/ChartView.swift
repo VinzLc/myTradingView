@@ -37,8 +37,14 @@ struct ChartView: View {
             .contentShape(Rectangle())
             .gesture(dragGesture(layout: layout))
             .simultaneousGesture(magnifyGesture)
-            .simultaneousGesture(TapGesture(count: 2).onEnded {
-                if model.activeTool == nil { model.resetView() }
+            .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { value in
+                guard model.activeTool == nil else { return }
+                // On the price axis: back to auto-scale. Elsewhere: back to the default view.
+                if ChartInteraction.isOnPriceAxis(value.location, layout: layout) {
+                    model.resetPriceScale()
+                } else {
+                    model.resetView()
+                }
             })
             .onContinuousHover { phase in
                 switch phase {
@@ -47,13 +53,19 @@ struct ChartView: View {
                     if model.isAwaitingSecondPoint {
                         model.updateDraftEnd(to: location, layout: layout)
                     }
+                    #if os(macOS)
+                    interaction.updateCursor(at: location, layout: layout)
+                    #endif
                 case .ended:
                     model.crosshair = nil
+                    #if os(macOS)
+                    interaction.updateCursor(at: nil, layout: layout)
+                    #endif
                 }
             }
             #if os(macOS)
             .background(ScrollWheelMonitor { event, location in
-                interaction.scrolled(event, at: location, model: model)
+                interaction.scrolled(event, at: location, model: model, layout: layout)
             })
             #endif
             .onAppear { model.viewSize = proxy.size }
@@ -134,6 +146,25 @@ struct ChartView: View {
                 .floatingBackground(in: Circle())
                 .help("Revenir aux dernières bougies")
                 .position(x: layout.plotWidth - 28, y: layout.main.maxY - 26)
+            }
+            if !model.isAutoScale {
+                // Price scale set by hand: back to auto-scale, in the corner below the price axis.
+                Button {
+                    model.resetPriceScale()
+                } label: {
+                    Text("AUTO")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 7)
+                        .frame(height: 18)
+                        .background(Color.accentColor, in: Capsule())
+                        .frame(width: layout.priceAxisWidth, height: max(layout.timeAxisHeight, 24))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Échelle des prix automatique (ou double-clic sur l'axe des prix)")
+                .position(x: layout.plotWidth + layout.priceAxisWidth / 2,
+                          y: layout.plotBottom + layout.timeAxisHeight / 2)
             }
         }
     }

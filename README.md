@@ -6,7 +6,7 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 
 **Graphique** (moteur maison, rendu `Canvas`, aligné au pixel)
 - Bougies, Heikin Ashi, barres OHLC, ligne, zone — volume en surimpression
-- Échelle de prix automatique, axe du temps intelligent (heures → jours → mois → années selon le zoom)
+- Échelle de prix automatique, ou manuelle comme sur TradingView : en glissant sur l'axe des prix, puis en déplaçant le graphique verticalement (bouton AUTO pour revenir). Axe du temps intelligent (heures → jours → mois → années selon le zoom), étirable en glissant sur les dates
 - Crosshair avec prix et date, légende OHLC de la bougie survolée, étiquette du dernier cours
 - Historique chargé automatiquement quand on remonte dans le temps
 - Temps réel : Binance en WebSocket ; Yahoo rafraîchi toutes les 10 à 60 s selon l'unité de temps
@@ -61,6 +61,9 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 |---|---|---|
 | Défiler | glisser, trackpad horizontal, ⇧ + molette | glisser (avec inertie) |
 | Zoomer | molette, pincer, trackpad vertical | pincer |
+| Étirer / tasser les prix | glisser verticalement sur l'axe des prix (vers le haut = étirer), ou molette au-dessus | glisser verticalement sur l'axe des prix |
+| Étirer / tasser le temps | glisser horizontalement sur les dates (vers la droite = étirer) | glisser horizontalement sur les dates |
+| Échelle des prix automatique | double-clic sur l'axe des prix, ou bouton AUTO (coin en bas à droite) | double-tap sur l'axe des prix, ou bouton AUTO |
 | Crosshair | survol du pointeur | appui long, puis glisser |
 | Revenir au présent | double-clic, bouton » | double-tap, bouton » |
 | Dessiner | outil choisi, puis glisser ou deux clics | outil choisi, puis glisser ou deux touchers |

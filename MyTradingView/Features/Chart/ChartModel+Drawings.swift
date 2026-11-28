@@ -35,9 +35,15 @@ extension ChartModel {
     }
 
     func makeGeometry(layout: ChartLayout, overlays: [RenderedIndicator]) -> ChartGeometry {
-        let range = viewport.visibleRange(count: candles.count, plotWidth: Double(layout.plotWidth))
-        let scale = ChartGeometry.mainScale(candles: candles, range: range, overlays: overlays,
+        let scale: ValueScale
+        if let manual = manualPriceRange {
+            scale = ValueScale(rect: layout.main, minValue: manual.lowerBound, maxValue: manual.upperBound,
+                               topInset: 0, bottomInset: 0)
+        } else {
+            let range = viewport.visibleRange(count: candles.count, plotWidth: Double(layout.plotWidth))
+            scale = ChartGeometry.mainScale(candles: candles, range: range, overlays: overlays,
                                             style: style, showVolume: showVolume, layout: layout)
+        }
         return ChartGeometry(layout: layout, viewport: viewport,
                              mapping: TimeIndexMapping(times: candleTimes, step: timeframe.seconds),
                              priceScale: scale)

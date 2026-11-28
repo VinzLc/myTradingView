@@ -112,6 +112,9 @@ final class ChartModel {
     // MARK: Interaction
 
     var viewport = ChartViewport(barSpacing: ChartModel.defaultBarSpacing)
+    /// Prices at the bottom and top of the main pane, set by hand (dragging the price
+    /// axis); nil = auto-scale on the visible bars.
+    var manualPriceRange: ClosedRange<Double>?
     var crosshair: CGPoint?
     var crosshairActivations = 0
     var viewSize: CGSize = .zero {
@@ -394,6 +397,8 @@ final class ChartModel {
         weights = []
         results = [:]
         crosshair = nil
+        // Another symbol or timeframe: a hand-set price range would not fit it.
+        manualPriceRange = nil
         historyExhausted = false
         historyRetryAfter = .distantPast
         isLoadingHistory = false
@@ -461,7 +466,36 @@ final class ChartModel {
 
     func resetView() {
         viewport.barSpacing = Self.defaultBarSpacing
+        manualPriceRange = nil
         scrollToLatest()
+    }
+
+    // MARK: Price scale
+
+    var isAutoScale: Bool { manualPriceRange == nil }
+
+    /// Prices at the bottom and top of the main pane, as displayed now.
+    func displayedPriceRange(layout: ChartLayout) -> ClosedRange<Double> {
+        let scale = geometry(layout: layout).priceScale
+        let low = scale.value(atY: layout.main.maxY)
+        let high = scale.value(atY: layout.main.minY)
+        return min(low, high)...max(low, high)
+    }
+
+    /// Stretches (factor < 1) or squeezes (factor > 1) the prices of `start`; the
+    /// price scale becomes manual.
+    func scalePrice(from start: ClosedRange<Double>, by factor: Double) {
+        manualPriceRange = PriceScaling.scale(start, by: factor)
+    }
+
+    /// Moves a manual price scale along with a vertical drag of `dy` points.
+    func shiftPrice(by dy: CGFloat, layout: ChartLayout) {
+        guard let range = manualPriceRange, layout.main.height > 0, dy != 0 else { return }
+        manualPriceRange = PriceScaling.shift(range, byFraction: Double(dy / layout.main.height))
+    }
+
+    func resetPriceScale() {
+        manualPriceRange = nil
     }
 
     private func clampViewport() {

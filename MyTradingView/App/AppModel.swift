@@ -38,6 +38,8 @@ final class AppModel {
     let folderSync = FolderSync()
     /// Sniper signals on BTC, SOL and JUP.
     let signals: SignalCenter
+    /// The trend portfolio on BTC, ETH and SOL.
+    let allocation: AllocationCenter
 
     /// Watchlist row selected in the sidebar.
     var selection: Instrument.ID? {
@@ -75,6 +77,7 @@ final class AppModel {
         chart = ChartModel(providers: providers)
         search = SymbolSearchModel(providers: providers)
         signals = SignalCenter(providers: providers, notifier: alerts.notifier)
+        allocation = AllocationCenter(providers: providers, notifier: alerts.notifier)
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "app.appearance") ?? "") ?? .dark
         compactColumn = .detail
         selection = (chart.instrument ?? watchlist.items.first)?.id
@@ -113,12 +116,14 @@ final class AppModel {
         quotes.setActive(true)
         alerts.setFeedsActive(true)
         signals.start()
+        allocation.start()
     }
 
     func setActive(_ active: Bool) {
         chart.setActive(active)
         folderSync.setActive(active)
         signals.setActive(active)
+        allocation.setActive(active)
         #if os(iOS)
         // iOS suspends background apps anyway. On Mac, quotes and zone feeds keep
         // flowing so that alerts are still checked while the window is hidden or closed.
@@ -149,6 +154,7 @@ final class AppModel {
     func openInstrument(withID id: Instrument.ID, timeframe: Timeframe? = nil) {
         let known = watchlist.instrument(withID: id)
             ?? SignalCenter.instruments.first { $0.id == id }
+            ?? AllocationCenter.instruments.first { $0.id == id }
             ?? alerts.alerts.first { $0.instrument.id == id }?.instrument
             ?? alerts.trendAlerts.first { $0.instrument.id == id }?.instrument
         guard let known else { return }

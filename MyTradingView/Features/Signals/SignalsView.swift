@@ -11,6 +11,18 @@ struct SignalsView: View {
         NavigationStack {
             Form {
                 Section {
+                    NavigationLink {
+                        AllocationView()
+                    } label: {
+                        AllocationSummaryRow(allocation: app.allocation)
+                    }
+                } header: {
+                    Text("Ce qui a marché")
+                } footer: {
+                    Text("Rejoué sur BTC, ETH et SOL depuis 2020, frais compris : investir seulement en tendance haussière journalière a gagné chaque période, 2026 comprise. Les signaux sniper ci-dessous n'ont pas d'avantage mesuré.")
+                }
+
+                Section {
                     Toggle("Surveiller BTC, SOL et JUP", isOn: $signals.isEnabled)
                     Picker("Unité de temps", selection: $signals.timeframe) {
                         ForEach(timeframeChoices) { timeframe in
@@ -293,5 +305,38 @@ private struct ZoneBadge: View {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(color)
         }
+    }
+}
+
+/// "Portefeuille tendance · investi 31 %", with the three assets' states.
+private struct AllocationSummaryRow: View {
+    let allocation: AllocationCenter
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "chart.line.uptrend.xyaxis")
+                .font(.title3)
+                .foregroundStyle(Color(hex: "#22AB94"))
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Portefeuille tendance").font(.headline)
+                Text(states).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if allocation.positions.isEmpty {
+                ProgressView().controlSize(.small)
+            } else {
+                Text("investi \(AllocationText.percent(allocation.invested))")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var states: String {
+        AllocationCenter.instruments.map { instrument in
+            let state = allocation.positions[instrument.id].map { $0.inTrend ? "▲" : "–" } ?? "…"
+            return "\(AllocationText.asset(instrument)) \(state)"
+        }.joined(separator: "  ")
     }
 }

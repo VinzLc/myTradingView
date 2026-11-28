@@ -33,6 +33,11 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 - Journal des signaux, avec le plus grand mouvement en ta faveur et contre toi sur les 8 bougies suivantes. Bilan par niveau sur la période analysée (30 jours de 15m à 1h, 10 jours sous 15m), pour juger les réglages.
 - Le Trend utilisé est celui du graphique (mêmes réglages). Les liquidations sont l'estimation décrite plus haut : ce sont des repères à vérifier, pas des ordres.
 
+**Portefeuille tendance (BTC, ETH, SOL)** — écran Signaux › Portefeuille tendance. La stratégie qui a tenu au replay, 2026 comprise : chaque crypto a un tiers du capital et n'est détenue que quand la tendance journalière est haussière (Trend v1.3 de candl : bougie Heikin Ashi lissée par une EMA 30, verte, et clôture au-dessus de sa ligne), dans la part qui ramène sa volatilité à 30 %/an (20 % ou 50 % au choix). Le reste attend en USDC.
+- Montants du jour pour le capital indiqué, état de chaque crypto (investi / à plat, écart à la ligne, volatilité, depuis quand), notification quand une crypto entre dans sa tendance ou en sort, après la clôture de 00:00 UTC.
+- Replay depuis 2020 sur l'historique Binance, frais compris : courbe face aux trois cryptos détenues, bilan par année (2022 −17 % quand le marché faisait −80 %, 2026 +14 % pour −39 %).
+- À suivre au comptant sur Jupiter (échanges USDC ↔ SOL, wBTC, ETH), sans levier. Le détail de la recherche est dans `research/`.
+
 **Plan Jupiter** — chaque signal vient avec un plan pour Jupiter Perps : TP, levier, prix de liquidation, gain au TP et perte si liquidé, sur la mise.
 - Marchés : SOL et BTC sur le pool JLP (0,06 % à l'ouverture et à la fermeture, emprunt horaire, liquidation quand il reste 1/500 de la taille, levier jusqu'à x250, TP/SL possibles) ; JUP sur les marchés bêta à carnet d'ordres (0,035 %, funding, marge de maintien 2,5 % + 0,75 % de frais de liquidation, x20 au plus, pas de TP/SL : l'app prévient au TP).
 - Le TP et le levier viennent de l'historique : chaque signal des 30 derniers jours (BTC, SOL et JUP, de niveau au moins égal à celui des notifications) est rejoué avec le plan, à la volatilité du moment (mouvements en unités Trend). Fin d'un trade rejoué : TP, liquidation (comptée d'abord si une bougie touche les deux), ou fermeture après 8 bougies.
@@ -133,7 +138,7 @@ MyTradingView/              App SwiftUI (une seule cible Mac + iOS)
                             QuoteHub (cotations en direct partagées)
   Chart/                    Moteur de graphique : rendu Canvas, géométrie, gestes, légendes,
                             contrôles de dessin, thème
-  Features/                 Écrans : Chart (+ dessins, indicateurs), Watchlist, Alerts, Search, Settings
+  Features/                 Écrans : Chart (+ dessins, indicateurs), Watchlist, Alerts, Search, Settings, Signals, Allocation
   Support/                  Persistance (UserDefaults), synchro (dossier iCloud Drive, ou iCloud),
                             couleurs, formats de date
 Packages/TradingCore/       Package Swift sans UI, testable en ligne de commande
@@ -145,11 +150,13 @@ Packages/TradingCore/       Package Swift sans UI, testable en ligne de commande
   Alerts/                   Alertes de prix et de zone Trend (détection des franchissements)
   Sync/                     Fichiers de synchro par appareil et règle de fusion (la plus récente gagne)
   Signals/                  Moteur de signaux sniper (zones Trend × liquidations), niveaux 1 à 5 ; marchés Jupiter et plans de trade
+  Allocation/               Portefeuille tendance : positions selon le Trend v1.3 et la volatilité, replay
   Liquidity/                Heatmap de liquidations estimée (modèle sur l'open interest),
                             API publique des futures Binance (open interest, liquidations en direct)
   Chart/                    Viewport (zoom / défilement), correspondance temps ↔ barre,
                             graduations, repères temporels, formats de prix
 Config/                     Info.plist (120 Hz), entitlements (sandbox macOS, iCloud)
+research/                   Scripts Python de recherche (sur le harnais de candl) et leurs résultats
 ```
 
 - **Ajouter une source de données** (Polygon, Alpaca, Twelve Data…) : implémenter le protocole `MarketDataProvider` dans `TradingCore/Data`, puis l'enregistrer dans `ProviderRegistry` et `DataSource`.
@@ -158,7 +165,7 @@ Config/                     Info.plist (120 Hz), entitlements (sandbox macOS, iC
 
 ## Tests
 
-Le cœur (`TradingCore`) a 117 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, heure de fermeture des bougies (séances, week-ends, changement d'heure), moteur de signaux, plans Jupiter (liquidation selon les formules de Jupiter, trades rejoués, levier sûr, verdict), décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
+Le cœur (`TradingCore`) a 123 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, heure de fermeture des bougies (séances, week-ends, changement d'heure), moteur de signaux, plans Jupiter (liquidation selon les formules de Jupiter, trades rejoués, levier sûr, verdict), Trend v1.3 de candl (Heikin Ashi, lignes, bandes ; à l'identique du port Python de candl sur 2 494 jours) et portefeuille tendance (volatilité, positions, replay), décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
 
 ```sh
 cd Packages/TradingCore

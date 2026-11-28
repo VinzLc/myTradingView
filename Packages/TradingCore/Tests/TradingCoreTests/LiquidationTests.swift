@@ -45,6 +45,9 @@ struct LiquidationTests {
         // The column history keeps the state before the sweep.
         let before = (0..<map.bins).reduce(Float(0)) { $0 + map.value(column: 0, bin: $1) }
         #expect(abs(before - 2_000) < 0.5)
+        // The dive swept the 10x to 100x longs (90 % of 1 000), and no shorts.
+        #expect(abs(Double(map.sweptLongs.reduce(0, +)) - 900) < 0.5)
+        #expect(map.sweptShorts.allSatisfy { $0 == 0 })
     }
 
     @Test func closedPositionsShrinkProportionally() throws {
@@ -78,7 +81,7 @@ struct LiquidationTests {
         #expect(scale.base < scale.reference)
         #expect(map.tradedRange.lowerBound >= 94.7 && map.tradedRange.upperBound <= 105.3)
         // Nothing within the traded range is as large as the far 10x pile-ups.
-        let largest = map.values.max() ?? 0
+        let largest = (0..<map.columns).flatMap { c in (0..<map.bins).map { map.value(column: c, bin: $0) } }.max() ?? 0
         #expect(scale.reference < largest)
     }
 

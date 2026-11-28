@@ -38,6 +38,8 @@ struct ChartRenderInput {
     var legendFrame: CGRect = .zero
     /// Time left before the last bar closes, shown under the last price.
     var barCountdown: String?
+    /// Sniper signals to mark under / above their bars.
+    var signals: [TradeSignal] = []
 }
 
 struct LiquidityLayer {
@@ -162,6 +164,7 @@ struct ChartRenderer {
         drawOverlayFills(&main, range: range, scale: mainScale)
         drawSeries(&main, range: range, scale: mainScale)
         drawOverlayLines(&main, range: range, scale: mainScale)
+        drawSignals(&main)
         if let liquidity = input.liquidity {
             drawLiquidationEvents(&main, liquidity)
             drawClusterLabels(&main, liquidity)
@@ -613,6 +616,44 @@ struct ChartRenderer {
                 context.draw(label, at: CGPoint(x: rect.midX, y: y), anchor: .center)
             }
         }
+    }
+
+    // MARK: Signals
+
+    /// ▲ under the low of a LONG signal's bar, ▼ above the high of a SHORT one, with the level.
+    private func drawSignals(_ context: inout GraphicsContext) {
+        guard !input.signals.isEmpty, !candles.isEmpty else { return }
+        let geo = input.geometry
+        let size: CGFloat = 5
+        for signal in input.signals {
+            guard let index = barIndex(at: signal.barTime) else { continue }
+            let x = geo.x(forTime: signal.barTime)
+            guard x > -10, x < layout.plotWidth + 10 else { continue }
+            let isLong = signal.side == .long
+            let color = Color(hex: isLong ? "#22AB94" : "#F23645")
+            let direction: CGFloat = isLong ? 1 : -1
+            let tip = isLong ? geo.y(forPrice: candles[index].low) + 6 : geo.y(forPrice: candles[index].high) - 6
+            var triangle = Path()
+            triangle.move(to: CGPoint(x: x, y: tip))
+            triangle.addLine(to: CGPoint(x: x - size, y: tip + direction * size * 1.6))
+            triangle.addLine(to: CGPoint(x: x + size, y: tip + direction * size * 1.6))
+            triangle.closeSubpath()
+            context.fill(triangle, with: .color(color))
+            let label = context.resolve(Text("\(signal.level)").font(.system(size: 9, weight: .bold)).foregroundStyle(color))
+            context.draw(label, at: CGPoint(x: x, y: tip + direction * (size * 1.6 + 2)), anchor: isLong ? .top : .bottom)
+        }
+    }
+
+    private func barIndex(at time: TimeInterval) -> Int? {
+        var low = 0
+        var high = candles.count - 1
+        while low <= high {
+            let middle = (low + high) / 2
+            let value = candles[middle].time
+            if value == time { return middle }
+            if value < time { low = middle + 1 } else { high = middle - 1 }
+        }
+        return nil
     }
 
     // MARK: Alerts

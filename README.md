@@ -25,6 +25,14 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 - **Croisement avec Trend** : la ligne 🔥 de la légende donne la plus grosse grappe au-dessus et en dessous du prix, avec la zone Trend où elle tombe (« ↑ 74.26 15.3M$ ■ +2 · Orange »). Une grosse grappe posée sur une bande Trend est un niveau à surveiller (aimant, puis réaction possible).
 - C'est une **estimation**, calculée à partir de l'open interest public des contrats perpétuels Binance. Personne ne publie les vraies positions des traders : les heatmaps de type Coinglass sont elles aussi des modèles. Le modèle : chaque hausse de l'open interest ouvre autant de longs que de shorts au prix moyen de la période, répartis sur des leviers de 5x à 100x. Une bougie qui atteint un niveau le liquide. Une baisse de l'open interest ferme les positions au prorata.
 
+**Signaux sniper (BTC, SOL, JUP)** — bouton ⌖ de la barre d'outils. L'app surveille les trois cryptos sur une unité de temps choisie (15m par défaut) et note chaque bougie close de 1 à 5 : « LONG potentiel niveau 3 ».
+- LONG : la mèche basse atteint une zone Trend profonde, des liquidations de longs y sont balayées, et la bougie rejette la zone. SHORT : l'inverse.
+- Points : zone ±2 / ±3 / ±4 → 1 / 2 / 3 ; liquidations balayées par la bougie ou la précédente → 1, ou 2 si c'est une cascade ; mèche de rejet → 1 ; liquidations du camp opposé à portée → 1 ; prix qui longe déjà la bande → −1. Niveau = points − 1.
+- La couleur commande : ±2 plafonne au niveau 3, ±3 au niveau 4, seul ±4 atteint 5. Sans mèche de rejet, le niveau reste à 2 au plus.
+- Repères ▲ ▼ avec leur niveau sur le graphique, bannière quand une des deux dernières bougies a donné un signal, notification à partir du niveau choisi (3 par défaut).
+- Journal des signaux, avec le plus grand mouvement en ta faveur et contre toi sur les 8 bougies suivantes. Bilan par niveau sur la période analysée, pour juger les réglages.
+- Le Trend utilisé est celui du graphique (mêmes réglages). Les liquidations sont l'estimation décrite plus haut : ce sont des repères à vérifier, pas des ordres.
+
 **Autres indicateurs** — SMA, EMA, Bollinger, VWAP, RSI, MACD, Stochastique, ATR (conventions Pine Script : EMA/RMA amorcées par une SMA, écart-type de population…). Période, couleur et visibilité sont réglables et sauvegardées.
 
 **Dessins** — lignes de tendance, niveaux horizontaux, retracements de Fibonacci
@@ -126,6 +134,7 @@ Packages/TradingCore/       Package Swift sans UI, testable en ligne de commande
   Drawings/                 Dessins ancrés en temps / prix, niveaux de Fibonacci
   Alerts/                   Alertes de prix et de zone Trend (détection des franchissements)
   Sync/                     Fichiers de synchro par appareil et règle de fusion (la plus récente gagne)
+  Signals/                  Moteur de signaux sniper (zones Trend × liquidations), niveaux 1 à 5
   Liquidity/                Heatmap de liquidations estimée (modèle sur l'open interest),
                             API publique des futures Binance (open interest, liquidations en direct)
   Chart/                    Viewport (zoom / défilement), correspondance temps ↔ barre,
@@ -139,7 +148,7 @@ Config/                     Info.plist (120 Hz), entitlements (sandbox macOS, iC
 
 ## Tests
 
-Le cœur (`TradingCore`) a 93 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, heure de fermeture des bougies (séances, week-ends, changement d'heure), décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
+Le cœur (`TradingCore`) a 104 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, heure de fermeture des bougies (séances, week-ends, changement d'heure), moteur de signaux, décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
 
 ```sh
 cd Packages/TradingCore

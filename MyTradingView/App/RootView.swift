@@ -44,6 +44,10 @@ struct RootView: View {
             AlertsView()
                 .environment(app)
         }
+        .sheet(isPresented: $app.isSignalsPresented) {
+            SignalsView()
+                .environment(app)
+        }
         .sheet(item: $app.alertDraft) { draft in
             AlertEditorSheet(draft: draft)
                 .environment(app)

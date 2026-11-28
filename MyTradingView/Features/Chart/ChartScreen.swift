@@ -21,7 +21,9 @@ struct ChartScreen: View {
             }
             ChartView(model: chart,
                       alerts: app.alerts.activeAlerts(for: chart.instrument?.id),
-                      zoneAlerts: app.alerts.activeTrendAlerts(for: chart.instrument?.id, timeframe: chart.timeframe)) { price in
+                      zoneAlerts: app.alerts.activeTrendAlerts(for: chart.instrument?.id, timeframe: chart.timeframe),
+                      signals: app.signals.signals(for: chart.instrument, timeframe: chart.timeframe),
+                      onShowSignals: { app.isSignalsPresented = true }) { price in
                 app.newAlert(price: price)
             }
             if isCompact {
@@ -205,6 +207,19 @@ struct ChartToolbar: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Outils de dessin")
+
+            Button {
+                app.isSignalsPresented = true
+            } label: {
+                let hasSignal = !app.signals.signals(for: chart.instrument, timeframe: chart.timeframe).isEmpty
+                Image(systemName: "scope")
+                    .font(.system(size: 14))
+                    .foregroundStyle(hasSignal ? Color.accentColor : Color.primary)
+                    .frame(width: 32, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Signaux BTC · SOL · JUP")
 
             Button {
                 app.isAlertsPresented = true

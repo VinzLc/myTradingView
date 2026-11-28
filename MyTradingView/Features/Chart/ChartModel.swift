@@ -278,7 +278,8 @@ final class ChartModel {
     }
 
     func renderInput(layout: ChartLayout, theme: ChartTheme, displayScale: CGFloat, compact: Bool,
-                     alerts: [PriceAlert] = [], zoneAlerts: [TrendAlert] = [], legendFrame: CGRect = .zero) -> ChartRenderInput {
+                     alerts: [PriceAlert] = [], zoneAlerts: [TrendAlert] = [], legendFrame: CGRect = .zero,
+                     signals: [TradeSignal] = []) -> ChartRenderInput {
         let zoneLevels: [ZoneAlertLevel] = zoneAlerts.compactMap { alert in
             let (mean, unit) = alert.settings.bands(rawCandles)
             guard let m = mean.last, let u = unit.last, m.isFinite, u.isFinite else { return nil }
@@ -314,7 +315,8 @@ final class ChartModel {
             alerts: alerts,
             zoneAlertLevels: zoneLevels,
             liquidity: liquidityLayer,
-            legendFrame: legendFrame
+            legendFrame: legendFrame,
+            signals: signals
         )
     }
 

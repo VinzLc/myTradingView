@@ -8,6 +8,9 @@ struct ChartView: View {
     var alerts: [PriceAlert] = []
     /// Active Trend zone alerts of the displayed symbol and timeframe.
     var zoneAlerts: [TrendAlert] = []
+    /// Sniper signals of the displayed symbol on this timeframe (markers and banner).
+    var signals: [TradeSignal] = []
+    var onShowSignals: (() -> Void)?
     var onCreateAlert: ((Double) -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
@@ -23,7 +26,7 @@ struct ChartView: View {
             let layout = model.layout(for: proxy.size, compact: isCompact)
             let input = model.renderInput(layout: layout, theme: theme, displayScale: displayScale,
                                           compact: isCompact, alerts: alerts, zoneAlerts: zoneAlerts,
-                                          legendFrame: legendFrame)
+                                          legendFrame: legendFrame, signals: signals)
 
             ZStack(alignment: .topLeading) {
                 if model.showCountdown {
@@ -44,6 +47,7 @@ struct ChartView: View {
                 ChartLegendView(model: model, layout: layout, theme: theme) { legendFrame = $0 }
                 statusOverlay(layout: layout, theme: theme)
                 drawingOverlay(layout: layout)
+                signalBanner(layout: layout)
             }
             .coordinateSpace(.named(ChartLegendView.coordinateSpace))
             .contentShape(Rectangle())
@@ -97,6 +101,26 @@ struct ChartView: View {
         MagnifyGesture(minimumScaleDelta: 0.01)
             .onChanged { interaction.magnifyChanged($0, model: model) }
             .onEnded { _ in interaction.magnifyEnded() }
+    }
+
+    /// "▲ LONG potentiel niveau 3" when one of the last two closed bars gave a signal.
+    @ViewBuilder
+    private func signalBanner(layout: ChartLayout) -> some View {
+        let bars = model.candles
+        if model.activeTool == nil, model.selectedDrawingID == nil, bars.count > 3, let signal = signals.last,
+           signal.barTime >= bars[bars.count - 3].time {
+            Button {
+                onShowSignals?()
+            } label: {
+                SignalBadge(signal: signal)
+                    .scaleEffect(1.15)
+                    .padding(6)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Voir les signaux")
+            .position(x: layout.plotWidth / 2, y: layout.main.maxY - 22)
+        }
     }
 
     @ViewBuilder

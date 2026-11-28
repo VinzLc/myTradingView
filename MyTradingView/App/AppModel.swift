@@ -36,6 +36,8 @@ final class AppModel {
     let cloud = CloudSync()
     /// Sync through an iCloud Drive folder: works with a free account.
     let folderSync = FolderSync()
+    /// Sniper signals on BTC, SOL and JUP.
+    let signals: SignalCenter
 
     /// Watchlist row selected in the sidebar.
     var selection: Instrument.ID? {
@@ -50,6 +52,7 @@ final class AppModel {
     var isIndicatorsPresented = false
     var isSettingsPresented = false
     var isAlertsPresented = false
+    var isSignalsPresented = false
     var isTimeframesPresented = false
     /// Alert being created from the chart (presented as a sheet).
     var alertDraft: AlertDraft?
@@ -69,11 +72,15 @@ final class AppModel {
         alerts = AlertCenter(hub: hub, providers: providers)
         chart = ChartModel(providers: providers)
         search = SymbolSearchModel(providers: providers)
+        signals = SignalCenter(providers: providers, notifier: alerts.notifier)
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "app.appearance") ?? "") ?? .dark
         compactColumn = .detail
         selection = (chart.instrument ?? watchlist.items.first)?.id
         alerts.notifier.onOpenInstrument = { [weak self] id, timeframe in
             self?.openInstrument(withID: id, timeframe: timeframe)
+        }
+        signals.trendSettings = { [weak self] in
+            self?.chart.indicators.first { $0.kind == .trend }.map(TrendSettings.init) ?? TrendSettings()
         }
         // Data shared between the user's devices, and how to reload it after a change elsewhere.
         let synced: [(String, () -> Void)] = [
@@ -103,11 +110,13 @@ final class AppModel {
         }
         quotes.setActive(true)
         alerts.setFeedsActive(true)
+        signals.start()
     }
 
     func setActive(_ active: Bool) {
         chart.setActive(active)
         folderSync.setActive(active)
+        signals.setActive(active)
         #if os(iOS)
         // iOS suspends background apps anyway. On Mac, quotes and zone feeds keep
         // flowing so that alerts are still checked while the window is hidden or closed.
@@ -131,6 +140,7 @@ final class AppModel {
 
     func openInstrument(withID id: Instrument.ID, timeframe: Timeframe? = nil) {
         let known = watchlist.instrument(withID: id)
+            ?? SignalCenter.instruments.first { $0.id == id }
             ?? alerts.alerts.first { $0.instrument.id == id }?.instrument
             ?? alerts.trendAlerts.first { $0.instrument.id == id }?.instrument
         guard let known else { return }

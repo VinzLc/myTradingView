@@ -94,8 +94,14 @@ public struct LiquidationHeatmap: Sendable {
     public let priceMin: Double
     public let priceMax: Double
     public let bins: Int
-    /// Pending liquidations (USD) after each column: `values[column * bins + bin]`, bin 0 = lowest price.
-    public let values: [Float]
+    /// Pending long / short liquidations (USD) after each column:
+    /// `longValues[column * bins + bin]`, bin 0 = lowest price.
+    public let longValues: [Float]
+    public let shortValues: [Float]
+    /// Liquidations (USD) swept by each column's candle: longs reached by its low,
+    /// shorts reached by its high.
+    public let sweptLongs: [Float]
+    public let sweptShorts: [Float]
     /// Pending long / short liquidations after the last column.
     public let currentLongs: [Double]
     public let currentShorts: [Double]
@@ -115,8 +121,9 @@ public struct LiquidationHeatmap: Sendable {
         return min(bins - 1, Int((price - priceMin) / binSize))
     }
 
+    /// Pending liquidations of both sides.
     public func value(column: Int, bin: Int) -> Float {
-        values[column * bins + bin]
+        longValues[column * bins + bin] + shortValues[column * bins + bin]
     }
 
     /// Display scale: two percentiles (by default the 40th as `base` and the 99.5th as
@@ -149,7 +156,7 @@ public struct LiquidationHeatmap: Sendable {
             for bin in band {
                 defer { index += 1 }
                 guard index % step == 0 else { continue }
-                let value = values[column * bins + bin]
+                let value = value(column: column, bin: bin)
                 if value > 0 { sample.append(value) }
             }
         }
@@ -204,8 +211,12 @@ public enum LiquidationHeatmapBuilder {
 
         var longs = [Double](repeating: 0, count: bins)
         var shorts = [Double](repeating: 0, count: bins)
-        var values: [Float] = []
-        values.reserveCapacity(openInterest.count * bins)
+        var longValues: [Float] = []
+        var shortValues: [Float] = []
+        longValues.reserveCapacity(openInterest.count * bins)
+        shortValues.reserveCapacity(openInterest.count * bins)
+        var sweptLongs: [Float] = []
+        var sweptShorts: [Float] = []
         var times: [TimeInterval] = []
         times.reserveCapacity(openInterest.count)
         // Spreads each level over neighboring bins (the leverage model is approximate).
@@ -226,11 +237,19 @@ public enum LiquidationHeatmapBuilder {
             guard let candle = candleByTime[point.time - period] ?? candleByTime[point.time] else { continue }
             // 1. The candle sweeps the levels it reached: long levels (below their entry)
             // down to its low, short levels (above their entry) up to its high.
+            var sweptLong = 0.0
+            var sweptShort = 0.0
             let lowBin = min(bins, max(0, Int(((candle.low - priceMin) / binSize).rounded(.down))))
-            for bin in lowBin..<bins { longs[bin] = 0 }
+            for bin in lowBin..<bins {
+                sweptLong += longs[bin]
+                longs[bin] = 0
+            }
             let highBin = min(bins - 1, Int(((candle.high - priceMin) / binSize).rounded(.down)))
             if highBin >= 0 {
-                for bin in 0...highBin { shorts[bin] = 0 }
+                for bin in 0...highBin {
+                    sweptShort += shorts[bin]
+                    shorts[bin] = 0
+                }
             }
 
             // 2. Open interest change: new positions, or closures.
@@ -251,11 +270,17 @@ public enum LiquidationHeatmapBuilder {
             }
 
             times.append(point.time - period)
-            for bin in 0..<bins { values.append(Float(longs[bin] + shorts[bin])) }
+            sweptLongs.append(Float(sweptLong))
+            sweptShorts.append(Float(sweptShort))
+            for bin in 0..<bins {
+                longValues.append(Float(longs[bin]))
+                shortValues.append(Float(shorts[bin]))
+            }
         }
         guard !times.isEmpty else { return nil }
         return LiquidationHeatmap(times: times, period: period, priceMin: priceMin, priceMax: priceMax, bins: bins,
-                                  values: values, currentLongs: longs, currentShorts: shorts,
-                                  tradedRange: lowest...highest)
+                                  longValues: longValues, shortValues: shortValues,
+                                  sweptLongs: sweptLongs, sweptShorts: sweptShorts,
+                                  currentLongs: longs, currentShorts: shorts, tradedRange: lowest...highest)
     }
 }

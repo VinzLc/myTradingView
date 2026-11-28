@@ -40,6 +40,15 @@ final class AlertNotifier: NSObject, UNUserNotificationCenterDelegate {
              identifier: "\(alert.id.uuidString)-\(Int(Date().timeIntervalSince1970))")
     }
 
+    /// "SOLUSDT · LONG potentiel niveau 3" — "15m · 71.42 — zone −3 · Émeraude touchée · …"
+    func send(_ signal: TradeSignal, instrument: Instrument, timeframe: Timeframe, detail: String) {
+        let format = PriceFormat.infer(fromPrice: signal.price, assetClass: instrument.assetClass)
+        post(title: "\(instrument.displaySymbol) · \(SignalText.title(signal))",
+             body: "\(timeframe.label) · \(format.string(signal.price)) — \(detail)",
+             instrumentID: instrument.id, timeframe: timeframe,
+             identifier: "signal-\(instrument.id)-\(signal.side.rawValue)-\(Int(signal.barTime))")
+    }
+
     private func post(title: String, body: String, instrumentID: String, timeframe: Timeframe?, identifier: String) {
         let content = UNMutableNotificationContent()
         content.title = title

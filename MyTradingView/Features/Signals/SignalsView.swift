@@ -137,6 +137,7 @@ private struct StatusRow: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: 10) {
+                AssetIcon(instrument: instrument)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(instrument.displaySymbol).font(.headline)
                     Text(detail).font(.caption).foregroundStyle(.secondary)

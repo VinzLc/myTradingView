@@ -61,6 +61,7 @@ La synchro par le stockage clé-valeur iCloud, plus immédiate, reste prête pou
 - Crypto via **Binance** (sans clé, temps réel)
 - Actions, indices, ETF, forex, futures via **Yahoo Finance** (sans clé)
 - Watchlist en sections repliables (comme TradingView), cours et variation en direct, recherche unifiée des deux sources
+- Logos officiels dans la watchlist et la recherche. Pour les cryptos, c'est celui que Binance affiche pour l'actif. Pour les actions et les ETF, c'est celui publié par Financial Modeling Prep pour le ticker. Chaque logo est téléchargé une seule fois puis gardé sur l'appareil ; les indices et le forex gardent une icône générique.
 - Couleurs des bougies : vert / rouge ou jaune / cyan (Réglages)
 
 **Interface adaptative**

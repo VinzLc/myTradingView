@@ -168,15 +168,33 @@ struct ChangeBadge: View {
     }
 }
 
+/// The instrument's official logo (see `LogoStore`), or an icon of its asset class.
 struct AssetIcon: View {
     let instrument: Instrument
+    var size: CGFloat = 28
 
     var body: some View {
-        Image(systemName: symbolName)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 28, height: 28)
-            .background(color.gradient, in: Circle())
+        Group {
+            if let logo = LogoStore.shared.image(for: instrument) {
+                // On a white disc: many logos are drawn on transparency, dark on dark otherwise.
+                Image(decorative: logo, scale: 1)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .background(Color.white)
+                    .clipShape(Circle())
+            } else {
+                Image(systemName: symbolName)
+                    .font(.system(size: size * 0.43, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(color.gradient, in: Circle())
+            }
+        }
+        .task(id: instrument.id) {
+            await LogoStore.shared.load(instrument)
+        }
     }
 
     private var symbolName: String {

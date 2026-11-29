@@ -64,7 +64,8 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 - Ligne pointillée ambre et étiquette 🔔 sur le graphique ; liste des alertes actives et historique des déclenchées (réactivables)
 - Notification locale, bannière même app ouverte ; la toucher ouvre le graphique concerné
 - **Alertes de zone Trend** : « préviens-moi quand le prix touche la couleur X, sur l'unité de temps T, pour l'actif A » (ex. SOL en 83m, zone −3 émeraude). Mode « une seule fois » (à l'entrée dans la zone) ou « une fois par bougie ». Chaque couple actif / unité surveillé a son propre flux de données, indépendant du graphique affiché ; la bande visée apparaît avec une cloche de sa couleur sur l'axe des prix. Création depuis la cloche (« + » → Alerte de zone Trend) ou depuis le menu de la légende Trend.
-- Mac : vérifiées tant que l'app tourne, même fenêtre fermée. iPhone : vérifiées app ouverte ; un franchissement de prix survenu pendant que l'app dormait est signalé dès son retour, et les zones reprennent leur surveillance
+- Mac : vérifiées tant que l'app tourne, même fenêtre fermée. iPhone : vérifiées app ouverte, et de temps en temps en arrière-plan quand iOS réveille l'app (il choisit quand ; jamais garanti, rarement en mode économie d'énergie)
+- Rien ne tourne pendant que le Mac dort (capot fermé) ni pendant qu'iOS suspend l'app. Au retour, les bougies 1 minute de la période non surveillée sont relues : un niveau franchi entre-temps est notifié avec son heure (« Croise 70,00 à 03:22 — cours actuel : 71,64 »), même si le prix est revenu depuis. Le dernier prix vu reste sur l'appareil (non synchronisé). Les zones Trend, elles, reprennent seulement leur surveillance
 
 **Synchro Mac ↔ iPhone par iCloud Drive** (gratuite) — Réglages → Synchronisation → « Choisir le dossier iCloud Drive… », en choisissant le même dossier sur chaque appareil (par exemple iCloud Drive › MyTradingView). Sont partagés : la watchlist, les indicateurs, les unités de temps, les dessins et les alertes.
 - Chaque appareil n'écrit que son propre fichier dans le dossier : iCloud Drive n'a jamais de conflit à résoudre.
@@ -168,7 +169,7 @@ research/                   Scripts Python de recherche (sur le harnais de candl
 
 ## Tests
 
-Le cœur (`TradingCore`) a 128 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, heure de fermeture des bougies (séances, week-ends, changement d'heure), moteur de signaux, plans Jupiter (liquidation selon les formules de Jupiter, trades rejoués, levier sûr, verdict), Trend v1.3 de candl (Heikin Ashi, lignes, bandes ; à l'identique du port Python de candl sur 2 494 jours) portefeuille tendance (volatilité, positions, replay) et wallet Solana (positions perps telles que perps-api les renvoie, soldes, prix, ordres de rééquilibrage), décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
+Le cœur (`TradingCore`) a 131 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix (dont un franchissement retrouvé dans les bougies après coup) et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, heure de fermeture des bougies (séances, week-ends, changement d'heure), moteur de signaux, plans Jupiter (liquidation selon les formules de Jupiter, trades rejoués, levier sûr, verdict), Trend v1.3 de candl (Heikin Ashi, lignes, bandes ; à l'identique du port Python de candl sur 2 494 jours) portefeuille tendance (volatilité, positions, replay) et wallet Solana (positions perps telles que perps-api les renvoie, soldes, prix, ordres de rééquilibrage), décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
 
 ```sh
 cd Packages/TradingCore
@@ -188,7 +189,7 @@ LIVE_TESTS=1 swift test       # + appels réels Binance / Yahoo
 
 1. Alertes de liquidation : prix qui s'approche d'une grosse grappe, ou grappe qui se forme sur une bande Trend
 2. Autres outils de dessin : rectangles, canaux parallèles, textes, mesure
-3. Alertes sur d'autres indicateurs (RSI > 70, croisement du ruban Trend…) et vérification en arrière-plan sur iPhone
+3. Alertes sur d'autres indicateurs (RSI > 70, croisement du ruban Trend…) ; alertes en temps réel même appareils endormis (il faut un serveur qui pousse les notifications)
 4. Plusieurs graphiques côte à côte (Mac, iPhone Duo déplié)
 5. Échelle logarithmique ou en %, déplacement vertical, comparaison de symboles
 6. Widgets et Live Activities

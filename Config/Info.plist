@@ -7,5 +7,14 @@
 	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- iPhone: lets iOS wake the app now and then to check the alerts (AppModel.refreshInBackground). -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.vinz.MyTradingView.refresh</string>
+	</array>
 </dict>
 </plist>

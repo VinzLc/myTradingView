@@ -23,9 +23,13 @@ final class AlertNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    func send(_ alert: PriceAlert, price: Double) {
+    /// `crossedAt`: when the level was crossed, for a crossing found after the fact (Mac asleep,
+    /// app suspended); `price` is then the price now.
+    func send(_ alert: PriceAlert, price: Double, crossedAt: Date? = nil) {
         let format = PriceFormat.infer(fromPrice: alert.price, assetClass: alert.instrument.assetClass)
-        var body = "\(alert.condition.title) \(format.string(alert.price)) — cours : \(format.string(price))"
+        var body = crossedAt.map {
+            "\(alert.condition.title) \(format.string(alert.price)) \(Self.when($0)) — cours actuel : \(format.string(price))"
+        } ?? "\(alert.condition.title) \(format.string(alert.price)) — cours : \(format.string(price))"
         if !alert.note.isEmpty { body += "\n\(alert.note)" }
         post(title: "\(alert.instrument.displaySymbol) · alerte de prix", body: body,
              instrumentID: alert.instrument.id, timeframe: nil, identifier: alert.id.uuidString)
@@ -47,6 +51,15 @@ final class AlertNotifier: NSObject, UNUserNotificationCenterDelegate {
              body: "\(timeframe.label) · \(format.string(signal.price)) — \(detail)",
              instrumentID: instrument.id, timeframe: timeframe,
              identifier: "signal-\(instrument.id)-\(signal.side.rawValue)-\(Int(signal.barTime))")
+    }
+
+    /// "à 03:22", "hier à 23:10", "le 27 nov. à 14:05"
+    static func when(_ date: Date) -> String {
+        let time = date.formatted(.dateTime.hour().minute())
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "à \(time)" }
+        if calendar.isDateInYesterday(date) { return "hier à \(time)" }
+        return "le \(date.formatted(.dateTime.day().month(.abbreviated))) à \(time)"
     }
 
     /// Posts a notification that opens the chart of `instrumentID` when tapped.

@@ -145,7 +145,8 @@ public struct BinanceProvider: MarketDataProvider {
                         continuation.yield(try await tickerSnapshot(symbols: symbols))
                         var pending: [String: Quote] = [:]
                         var lastFlush = Date.distantPast
-                        try await WebSocketReader.read(url: url, session: session) { data in
+                        // Major pairs tick every second: two silent minutes mean a dead socket.
+                        try await WebSocketReader.read(url: url, session: session, idleTimeout: 120) { data in
                             guard let message = try? JSONDecoder().decode(BinanceStreamMessage<BinanceMiniTicker>.self, from: data) else { return }
                             attempt = 0
                             pending[message.data.s] = message.data.quote

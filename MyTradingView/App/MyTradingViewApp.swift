@@ -12,6 +12,11 @@ struct MyTradingViewApp: App {
                 .preferredColorScheme(app.appearance.colorScheme)
         }
         .commands { ChartCommands(app: app) }
+        #if os(iOS)
+        .backgroundTask(.appRefresh(AppModel.backgroundRefreshID)) { [app] in
+            await app.refreshInBackground()
+        }
+        #endif
         #if os(macOS)
         .defaultSize(width: 1320, height: 820)
         #endif

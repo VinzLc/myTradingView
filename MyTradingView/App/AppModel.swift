@@ -1,5 +1,10 @@
 import SwiftUI
 import TradingCore
+#if os(iOS)
+import BackgroundTasks
+#else
+import AppKit
+#endif
 
 enum Appearance: String, CaseIterable, Identifiable {
     case system, dark, light
@@ -122,6 +127,14 @@ final class AppModel {
         signals.start()
         allocation.start()
         wallet.start()
+        #if os(macOS)
+        // Sockets rarely survive a sleep: reopen the quote streams on wake-up; the alerts then
+        // read the bars of the night for any level crossed meanwhile.
+        _ = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
+                                                              object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.quotes.reconnect() }
+        }
+        #endif
     }
 
     func setActive(_ active: Bool) {
@@ -130,13 +143,36 @@ final class AppModel {
         signals.setActive(active)
         allocation.setActive(active)
         wallet.setActive(active)
+        if !active { alerts.saveLastSeen(force: true) }
         #if os(iOS)
+        if !active { scheduleBackgroundRefresh() }
         // iOS suspends background apps anyway. On Mac, quotes and zone feeds keep
         // flowing so that alerts are still checked while the window is hidden or closed.
         quotes.setActive(active)
         alerts.setFeedsActive(active)
         #endif
     }
+
+    #if os(iOS)
+    static let backgroundRefreshID = "com.vinz.MyTradingView.refresh"
+
+    /// Asks iOS to wake the app in a while to check the alerts and the perps. iOS decides when,
+    /// if at all: more often for an app used every day, rarely in low power mode.
+    func scheduleBackgroundRefresh() {
+        guard alerts.alerts.contains(where: \.isActive) || wallet.isValid else { return }
+        let request = BGAppRefreshTaskRequest(identifier: Self.backgroundRefreshID)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    /// Background wake-up: levels crossed since the app was last seen, a perp near liquidation.
+    func refreshInBackground() async {
+        scheduleBackgroundRefresh()
+        async let alertsChecked: Void = alerts.catchUpAll()
+        async let walletChecked: Void = wallet.refresh()
+        _ = await (alertsChecked, walletChecked)
+    }
+    #endif
 
     // MARK: Alerts
 

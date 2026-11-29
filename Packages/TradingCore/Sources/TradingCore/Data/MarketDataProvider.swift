@@ -118,10 +118,27 @@ extension URL {
 
 enum WebSocketReader {
     /// Reads messages until the connection fails (throws) or the task is cancelled.
-    static func read(url: URL, session: URLSession, onMessage: (Data) -> Void) async throws {
+    /// With `idleTimeout`, a connection that stays silent that long is dropped (a socket can
+    /// die without an error, after the Mac sleeps or the network changes) so the caller reconnects.
+    static func read(url: URL, session: URLSession, idleTimeout: TimeInterval? = nil, onMessage: (Data) -> Void) async throws {
         let socket = session.webSocketTask(with: url)
         socket.resume()
-        defer { socket.cancel(with: .goingAway, reason: nil) }
+        let lastMessage = LastMessage()
+        let watchdog = idleTimeout.map { timeout in
+            Task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(15))
+                    if lastMessage.age > timeout {
+                        socket.cancel(with: .goingAway, reason: nil)
+                        return
+                    }
+                }
+            }
+        }
+        defer {
+            watchdog?.cancel()
+            socket.cancel(with: .goingAway, reason: nil)
+        }
         try await withTaskCancellationHandler {
             while !Task.isCancelled {
                 switch try await socket.receive() {
@@ -129,10 +146,25 @@ enum WebSocketReader {
                 case .data(let data): onMessage(data)
                 @unknown default: break
                 }
+                lastMessage.touch()
             }
         } onCancel: {
             socket.cancel(with: .goingAway, reason: nil)
         }
+    }
+}
+
+/// When a socket last received a message.
+private final class LastMessage: @unchecked Sendable {
+    private let lock = NSLock()
+    private var date = Date()
+
+    func touch() {
+        lock.withLock { date = Date() }
+    }
+
+    var age: TimeInterval {
+        lock.withLock { Date().timeIntervalSince(date) }
     }
 }
 

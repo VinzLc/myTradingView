@@ -38,6 +38,12 @@ final class QuoteHub {
         refresh(force: true)
     }
 
+    /// Reopens the streams (after the Mac wakes up, its sockets are usually dead).
+    func reconnect() {
+        guard isActive else { return }
+        refresh(force: true)
+    }
+
     private var instruments: [Instrument] {
         var seen = Set<Instrument.ID>()
         return subscriptions.values.joined().filter { seen.insert($0.id).inserted }

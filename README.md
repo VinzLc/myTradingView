@@ -6,7 +6,7 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 
 **Graphique** (moteur maison, rendu `Canvas`, aligné au pixel)
 - Bougies, Heikin Ashi, barres OHLC, ligne, zone — volume en surimpression
-- Échelle de prix automatique, ou manuelle comme sur TradingView : en glissant sur l'axe des prix, puis en déplaçant le graphique verticalement (bouton AUTO pour revenir). Axe du temps intelligent (heures → jours → mois → années selon le zoom), étirable en glissant sur les dates
+- Échelle de prix automatique, ou manuelle comme sur TradingView : en glissant sur l'axe des prix, puis en déplaçant le graphique verticalement (interrupteur AUTO toujours visible, bleu quand l'échelle est automatique). Axe du temps intelligent (heures → jours → mois → années selon le zoom), étirable en glissant sur les dates
 - Légende en haut à gauche : le bouton ⌃ au bout de la ligne du symbole replie les lignes d'indicateurs (« ⌄ 2 » une fois repliées) pour libérer le graphique ; le choix est retenu
 - Crosshair avec prix et date, légende OHLC de la bougie survolée, étiquette du dernier cours avec le **compte à rebours** avant la fermeture de la bougie, y compris en unité personnalisée et à la clôture de séance des actions (désactivable dans le menu du type de graphique)
 - Historique chargé automatiquement quand on remonte dans le temps
@@ -99,7 +99,7 @@ La synchro par le stockage clé-valeur iCloud, plus immédiate, reste prête pou
 | Zoomer | molette, pincer, trackpad vertical | pincer |
 | Étirer / tasser les prix | glisser verticalement sur l'axe des prix (vers le haut = étirer), ou molette au-dessus | glisser verticalement sur l'axe des prix |
 | Étirer / tasser le temps | glisser horizontalement sur les dates (vers la droite = étirer) | glisser horizontalement sur les dates |
-| Échelle des prix automatique | double-clic sur l'axe des prix, ou bouton AUTO (coin en bas à droite) | double-tap sur l'axe des prix, ou bouton AUTO (deux petits glissements rapides sur un axe ne comptent pas comme un double-tap) |
+| Échelle des prix automatique | interrupteur AUTO (coin en bas à droite : bleu = auto, encadré = réglée à la main ; le toucher fige ou rétablit l'auto), ou double-clic sur l'axe des prix | interrupteur AUTO, ou double-tap sur l'axe des prix (deux petits glissements rapides sur un axe ne comptent pas comme un double-tap) |
 | Crosshair | survol du pointeur | appui long, puis glisser |
 | Revenir au présent | double-clic, bouton » | double-tap, bouton » |
 | Dessiner | outil choisi, puis glisser ou deux clics | outil choisi, puis glisser ou deux touchers |

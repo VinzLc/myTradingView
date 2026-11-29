@@ -207,25 +207,29 @@ struct ChartView: View {
                 .help("Revenir aux dernières bougies")
                 .position(x: layout.plotWidth - 28, y: layout.main.maxY - 26)
             }
-            if !model.isAutoScale {
-                // Price scale set by hand: back to auto-scale, in the corner below the price axis.
-                Button {
-                    model.resetPriceScale()
-                } label: {
-                    Text("AUTO")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Color.white)
-                        .padding(.horizontal, 7)
-                        .frame(height: 18)
-                        .background(Color.accentColor, in: Capsule())
-                        .frame(width: layout.priceAxisWidth, height: max(layout.timeAxisHeight, 24))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Échelle des prix automatique (ou double-clic sur l'axe des prix)")
-                .position(x: layout.plotWidth + layout.priceAxisWidth / 2,
-                          y: layout.plotBottom + layout.timeAxisHeight / 2)
+            // Auto-scale switch, in the corner below the price axis (TradingView's "A"): filled
+            // while the prices scale themselves, outlined once set by hand.
+            let isAuto = model.isAutoScale
+            Button {
+                model.toggleAutoScale(layout: layout)
+            } label: {
+                Text("AUTO")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(isAuto ? Color.white : theme.secondaryText)
+                    .padding(.horizontal, 7)
+                    .frame(height: 18)
+                    .background(isAuto ? Color.accentColor : Color.clear, in: Capsule())
+                    .overlay {
+                        if !isAuto { Capsule().stroke(theme.secondaryText.opacity(0.6), lineWidth: 1) }
+                    }
+                    .frame(width: layout.priceAxisWidth, height: max(layout.timeAxisHeight, 24))
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .help(isAuto ? "Échelle des prix automatique : toucher pour la figer"
+                         : "Échelle des prix réglée à la main : toucher pour revenir en automatique (ou double-clic sur l'axe des prix)")
+            .position(x: layout.plotWidth + layout.priceAxisWidth / 2,
+                      y: layout.plotBottom + layout.timeAxisHeight / 2)
         }
     }
 }

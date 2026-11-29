@@ -577,6 +577,11 @@ final class ChartModel {
         manualPriceRange = nil
     }
 
+    /// Auto-scale on → the prices stay where they are, set by hand; off → back to auto.
+    func toggleAutoScale(layout: ChartLayout) {
+        manualPriceRange = isAutoScale ? displayedPriceRange(layout: layout) : nil
+    }
+
     private func clampViewport() {
         viewport.clamp(count: candles.count, plotWidth: Double(plotWidth))
     }

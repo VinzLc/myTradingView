@@ -45,6 +45,7 @@ final class ChartModel {
         static let timeframes = ChartModel.timeframesStorageKey
         static let timeZone = "chart.timeZoneMode"
         static let magnet = "chart.magnet"
+        static let legendCollapsed = "chart.legendCollapsed"
         static let candlePalette = "chart.candlePalette"
         static let trendIntroduced = "chart.trendIntroduced"
     }
@@ -187,6 +188,10 @@ final class ChartModel {
     var magnetEnabled: Bool {
         didSet { UserDefaults.standard.set(magnetEnabled, forKey: Keys.magnet) }
     }
+    /// Indicator rows of the top-left legend folded away, to free the chart.
+    var legendCollapsed: Bool {
+        didSet { UserDefaults.standard.set(legendCollapsed, forKey: Keys.legendCollapsed) }
+    }
     @ObservationIgnored private(set) var candleTimes: [TimeInterval] = []
     let drawingStore = DrawingStore()
     /// Estimated liquidation heatmap + live liquidations (Binance crypto).
@@ -223,6 +228,7 @@ final class ChartModel {
         favoriteTimeframes = Persistence.load([Timeframe].self, forKey: Keys.timeframes) ?? Timeframe.defaultFavorites
         candlePalette = CandlePalette(rawValue: defaults.string(forKey: Keys.candlePalette) ?? "") ?? .classic
         magnetEnabled = defaults.object(forKey: Keys.magnet) as? Bool ?? true
+        legendCollapsed = defaults.bool(forKey: Keys.legendCollapsed)
         if var saved = Persistence.load([IndicatorConfig].self, forKey: Keys.indicators) {
             // Introduce the Trend indicator once on charts customized before it existed.
             if !defaults.bool(forKey: Keys.trendIntroduced), !saved.contains(where: { $0.kind == .trend }) {

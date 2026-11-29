@@ -44,6 +44,12 @@ final class ChartInteraction {
     private var lastLocation: CGPoint = .zero
     private var lastMagnification: CGFloat = 1
     private var longPressTask: Task<Void, Never>?
+    /// Last time a touch moved: a double tap right after a drag is two small drags (on an axis,
+    /// say), not a request to reset the view.
+    private var lastMove = Date.distantPast
+
+    /// Whether a touch moved within the time two taps of a double tap take.
+    var movedRecently: Bool { Date().timeIntervalSince(lastMove) < 0.6 }
     private var inertiaTask: Task<Void, Never>?
     #if os(macOS)
     private var scrollAxisIsHorizontal: Bool?
@@ -54,6 +60,7 @@ final class ChartInteraction {
     func dragChanged(_ value: DragGesture.Value, model: ChartModel, layout: ChartLayout) {
         lastLocation = value.location
         isDragging = true
+        if hypot(value.translation.width, value.translation.height) > 3 { lastMove = Date() }
         switch mode {
         case .idle:
             stopInertia()
@@ -227,6 +234,7 @@ final class ChartInteraction {
     // MARK: Pinch
 
     func magnifyChanged(_ value: MagnifyGesture.Value, model: ChartModel) {
+        lastMove = Date()
         if mode != .pinching {
             if mode == .drawing {
                 // A pinch is not a drawing: drop the shape that the first finger started.

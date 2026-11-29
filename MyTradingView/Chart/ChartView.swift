@@ -58,7 +58,8 @@ struct ChartView: View {
             .gesture(dragGesture(layout: layout))
             .simultaneousGesture(magnifyGesture)
             .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { value in
-                guard model.activeTool == nil else { return }
+                // Two quick small drags (adjusting an axis) also make a double tap: not a reset.
+                guard model.activeTool == nil, !interaction.movedRecently else { return }
                 // On the price axis: back to auto-scale. Elsewhere: back to the default view.
                 if ChartInteraction.isOnPriceAxis(value.location, layout: layout) {
                     model.resetPriceScale()

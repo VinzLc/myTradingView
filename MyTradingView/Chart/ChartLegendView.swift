@@ -2,7 +2,8 @@ import SwiftUI
 import TradingCore
 
 /// Top-left legends: symbol + OHLC of the hovered bar, then one row per indicator
-/// (tap / click a row for visibility, settings, removal).
+/// (tap / click a row for visibility, settings, removal). The indicator rows fold away with
+/// the button at the end of the symbol's line.
 struct ChartLegendView: View {
     /// Coordinate space of the chart, in which the legend reports its frame.
     static let coordinateSpace = "chart"
@@ -18,12 +19,14 @@ struct ChartLegendView: View {
         ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 3) {
                 header(index: index)
-                ForEach(model.overlayIndicators) { config in
-                    IndicatorLegendRow(config: config, values: model.legendValues(for: config, at: index),
-                                       format: model.priceFormat.string, theme: theme)
-                }
-                if model.liquidity.isEnabled {
-                    LiquidityLegendRow(model: model, theme: theme)
+                if !model.legendCollapsed {
+                    ForEach(model.overlayIndicators) { config in
+                        IndicatorLegendRow(config: config, values: model.legendValues(for: config, at: index),
+                                           format: model.priceFormat.string, theme: theme)
+                    }
+                    if model.liquidity.isEnabled {
+                        LiquidityLegendRow(model: model, theme: theme)
+                    }
                 }
             }
             .padding(.leading, 8)
@@ -64,6 +67,12 @@ struct ChartLegendView: View {
                         }
                     }
                     .allowsHitTesting(false)
+                    let rows = model.overlayIndicators.count + (model.liquidity.isEnabled ? 1 : 0)
+                    if rows > 0 {
+                        LegendFoldButton(collapsed: model.legendCollapsed, rows: rows, theme: theme) {
+                            model.legendCollapsed.toggle()
+                        }
+                    }
                 }
                 .lineLimit(1)
                 if let index, let candle = model.rawCandle(at: index) {
@@ -106,6 +115,36 @@ struct ChartLegendView: View {
             Text(label).foregroundStyle(theme.secondaryText)
             Text(value).foregroundStyle(color)
         }
+    }
+}
+
+/// Folds the indicator rows of the legend away, or brings them back ("▾ 2" when folded).
+private struct LegendFoldButton: View {
+    let collapsed: Bool
+    let rows: Int
+    let theme: ChartTheme
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Image(systemName: collapsed ? "chevron.down" : "chevron.up")
+                    .font(.system(size: 9, weight: .bold))
+                if collapsed {
+                    Text("\(rows)").font(.system(size: 10, weight: .semibold).monospacedDigit())
+                }
+            }
+            .foregroundStyle(theme.secondaryText)
+            .padding(.horizontal, 6)
+            .frame(height: 16)
+            .background(theme.labelBackground.opacity(0.5), in: Capsule())
+            // A bigger target than it looks, for a finger.
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(collapsed ? "Afficher les indicateurs" : "Masquer les indicateurs")
     }
 }
 

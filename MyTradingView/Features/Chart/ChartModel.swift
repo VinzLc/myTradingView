@@ -148,6 +148,8 @@ final class ChartModel {
     /// The wallet's open Jupiter positions on a symbol, drawn on its chart (read in `body`,
     /// so the chart follows each reading of the wallet).
     @ObservationIgnored var livePositionSource: (Instrument) -> [JupiterPerpPosition] = { _ in [] }
+    /// The last Jupiter position closed on a symbol (from the wallet's trades).
+    @ObservationIgnored var lastClosedSource: (Instrument) -> ClosedPerpPosition? = { _ in nil }
     var selectedDrawingID: UUID?
     /// Drawing being created.
     var draft: Drawing?
@@ -318,6 +320,7 @@ final class ChartModel {
             drawings: drawings,
             perpMarket: perpMarket,
             livePositions: instrument.map(livePositionSource) ?? [],
+            lastClosedPosition: instrument.flatMap(lastClosedSource),
             draft: draft,
             selectedDrawingID: selectedDrawingID,
             alerts: alerts,

@@ -29,6 +29,8 @@ struct ChartRenderInput {
     var perpMarket: PerpMarket?
     /// The wallet's open Jupiter positions on the displayed symbol.
     var livePositions: [JupiterPerpPosition] = []
+    /// The last one closed on it, from the wallet's trades.
+    var lastClosedPosition: ClosedPerpPosition?
     /// Drawing being created.
     var draft: Drawing?
     var selectedDrawingID: UUID?
@@ -895,17 +897,43 @@ struct ChartRenderer {
         return lines
     }
 
+    /// The last position closed: its entry in grey, and its exit: gold when it took a profit,
+    /// red when liquidated or stopped, grey for a loss taken by hand.
+    private func closedLines(_ position: ClosedPerpPosition) -> [LiveLine] {
+        let grey = Color(hex: TradeLevel.closedLong.colorHex)
+        let red = Color(hex: TradeLevel.liquidation.colorHex)
+        let gold = Color(hex: TradeLevel.lastTakeProfit.colorHex)
+        let dates = "\(position.openedAt.formatted(.dateTime.day().month(.abbreviated))) → \(position.closedAt.formatted(.dateTime.day().month(.abbreviated)))"
+        let entry = LiveLine(price: position.entryPrice, color: grey, dashed: true,
+                             label: "\(position.side == .long ? "LONG" : "SHORT") fermé · \(money(position.sizeUsd)) · \(dates)")
+        let result = "\(signedMoney(position.netPnl)) (\(PlanText.share(position.returnOnDeposit)))"
+        let exit: LiveLine = switch position.exit {
+        case .liquidation:
+            LiveLine(price: position.exitPrice, color: red, dashed: true, label: "Liquidé · \(result)")
+        case .stopLoss:
+            LiveLine(price: position.exitPrice, color: red, dashed: true, label: "SL touché · \(result)")
+        case .market, .takeProfit:
+            position.netPnl >= 0
+                ? LiveLine(price: position.exitPrice, color: gold, dashed: true, label: "Dernier TP · \(result)", onGold: true)
+                : LiveLine(price: position.exitPrice, color: grey, dashed: true, label: "Sortie · \(result)")
+        }
+        return [entry, exit]
+    }
+
+    /// Lines of the real positions: the open ones, then the last one closed.
+    private var positionLines: [LiveLine] {
+        input.livePositions.flatMap(liveLines) + (input.lastClosedPosition.map(closedLines) ?? [])
+    }
+
     private func drawLivePositions(_ context: inout GraphicsContext) {
         let geo = input.geometry
-        for position in input.livePositions {
-            for line in liveLines(position) {
-                let y = crisp(geo.y(forPrice: line.price))
-                guard y >= layout.main.minY, y <= layout.main.maxY else { continue }
-                var path = Path()
-                path.move(to: CGPoint(x: 0, y: y))
-                path.addLine(to: CGPoint(x: layout.plotWidth, y: y))
-                context.stroke(path, with: .color(line.color), style: StrokeStyle(lineWidth: 1.5, dash: line.dashed ? [6, 4] : []))
-            }
+        for line in positionLines {
+            let y = crisp(geo.y(forPrice: line.price))
+            guard y >= layout.main.minY, y <= layout.main.maxY else { continue }
+            var path = Path()
+            path.move(to: CGPoint(x: 0, y: y))
+            path.addLine(to: CGPoint(x: layout.plotWidth, y: y))
+            context.stroke(path, with: .color(line.color), style: StrokeStyle(lineWidth: 1.5, dash: line.dashed ? [6, 4] : []))
         }
     }
 
@@ -914,10 +942,8 @@ struct ChartRenderer {
     private func drawLevelLabels(_ context: inout GraphicsContext) {
         let geo = input.geometry
         var labels: [(text: String, y: CGFloat, color: Color)] = []
-        for position in input.livePositions {
-            for line in liveLines(position) {
-                labels.append((line.label, crisp(geo.y(forPrice: line.price)), line.color))
-            }
+        for line in positionLines {
+            labels.append((line.label, crisp(geo.y(forPrice: line.price)), line.color))
         }
         for drawing in input.drawings + [input.draft].compactMap({ $0 }) {
             guard drawing.kind == .horizontalLine, let level = drawing.tradeLevel, let anchor = drawing.points.first else { continue }
@@ -1042,13 +1068,11 @@ struct ChartRenderer {
                 foreground: onGold ? .black : .white)
         }
 
-        for position in input.livePositions {
-            for line in liveLines(position) {
-                let y = mainScale.y(line.price)
-                guard y > layout.main.minY, y < layout.main.maxY else { continue }
-                tag(&context, input.priceFormat.string(line.price), y: y, background: line.color,
-                    foreground: line.onGold ? .black : .white)
-            }
+        for line in positionLines {
+            let y = mainScale.y(line.price)
+            guard y > layout.main.minY, y < layout.main.maxY else { continue }
+            tag(&context, input.priceFormat.string(line.price), y: y, background: line.color,
+                foreground: line.onGold ? .black : .white)
         }
 
         if let plan = input.plan {

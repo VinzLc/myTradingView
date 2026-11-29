@@ -106,15 +106,6 @@ extension JupiterPerpPosition {
         return level
     }
 
-    /// The level left on the chart once the position is closed, with the same id on every
-    /// device reading the wallet, so that they never add it twice.
-    public var closedLevel: Drawing {
-        var level = Drawing(kind: .horizontalLine, points: [ChartPoint(time: openedAt?.timeIntervalSince1970 ?? 0, price: entryPrice)],
-                            tradeLevel: side == .long ? .closedLong : .closedShort, position: size)
-        level.id = UUID(stableFrom: "jupiter-closed-\(id)-\(openedAt?.timeIntervalSince1970 ?? 0)")
-        return level
-    }
-
     /// Deposit and leverage, the leverage taken as size over deposit so that the size is exact.
     public var size: PositionSize? {
         collateralUsd > 0 && sizeUsd > 0 ? PositionSize(collateral: collateralUsd, leverage: sizeUsd / collateralUsd) : nil

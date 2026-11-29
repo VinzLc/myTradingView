@@ -144,6 +144,14 @@ public struct SolanaWalletClient: Sendable {
         return try Self.parsePositions(try await get(components.url!))
     }
 
+    /// The wallet's last `count` perp trades, most recent first (`perps-api.jup.ag/v1/trades`).
+    public func trades(address: String, count: Int = 100) async throws -> [JupiterTrade] {
+        var components = URLComponents(string: "https://perps-api.jup.ag/v1/trades")!
+        components.queryItems = [URLQueryItem(name: "walletAddress", value: address),
+                                 URLQueryItem(name: "start", value: "0"), URLQueryItem(name: "end", value: String(count))]
+        return try Self.parseTrades(try await get(components.url!))
+    }
+
     public func balances(address: String) async throws -> [WalletAsset: Double] {
         async let native = rpc("getBalance", [address])
         async let classic = rpc("getTokenAccountsByOwner", [address, ["programId": Self.tokenPrograms[0]], ["encoding": "jsonParsed"]])
@@ -191,6 +199,11 @@ public struct SolanaWalletClient: Sendable {
 
     /// Numbers come as strings. `collateral` is in dollars while `collateralUsd` is in
     /// micro-dollars (observed on a real position), so `collateral` is the one read.
+    /// Markets of Jupiter Perps, by the mint of their token.
+    static let perpMarkets = ["So11111111111111111111111111111111111111112": "SOL",
+                              "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs": "ETH",
+                              "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh": "BTC"]
+
     static func parsePositions(_ data: Data) throws -> [JupiterPerpPosition] {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let rows = root["dataList"] as? [[String: Any]] else {
@@ -200,9 +213,6 @@ public struct SolanaWalletClient: Sendable {
             if let text = row[key] as? String { return Double(text) ?? 0 }
             return (row[key] as? NSNumber)?.doubleValue ?? 0
         }
-        let markets = ["So11111111111111111111111111111111111111112": "SOL",
-                       "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs": "ETH",
-                       "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh": "BTC"]
         return rows.compactMap { row in
             guard let id = row["positionPubkey"] as? String,
                   let side = (row["side"] as? String)?.lowercased(),
@@ -228,7 +238,7 @@ public struct SolanaWalletClient: Sendable {
                 return JupiterPerpPosition.Trigger(kind: kind, price: price, share: share)
             }
             return JupiterPerpPosition(
-                id: id, market: markets[mint] ?? String(mint.prefix(4)), side: side == "long" ? .long : .short,
+                id: id, market: Self.perpMarkets[mint] ?? String(mint.prefix(4)), side: side == "long" ? .long : .short,
                 sizeUsd: number(row, "size"), collateralUsd: number(row, "collateral"), leverage: number(row, "leverage"),
                 entryPrice: number(row, "entryPrice"), markPrice: number(row, "markPrice"),
                 liquidationPrice: number(row, "liquidationPrice"), pnlUsd: number(row, "pnlAfterFeesUsd"),

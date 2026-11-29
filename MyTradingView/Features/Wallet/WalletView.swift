@@ -23,7 +23,18 @@ struct WalletView: View {
                 } header: {
                     Text("Positions perps Jupiter")
                 } footer: {
-                    Text("Sur le graphique du symbole : entrée et PnL, liquidation, TP et SL posés sur Jupiter. À la fermeture, un niveau gris « fermé » reste à l'entrée.")
+                    Text("Sur le graphique du symbole : entrée et PnL, liquidation, TP et SL posés sur Jupiter, et la dernière position fermée (entrée, sortie et gain net).")
+                }
+                if !wallet.history.isEmpty {
+                    Section {
+                        ForEach(wallet.history.prefix(10)) { position in
+                            ClosedPositionRow(position: position)
+                        }
+                    } header: {
+                        Text("Positions fermées")
+                    } footer: {
+                        Text("D'après les 100 derniers trades du wallet. Gain net de tous les frais (ouverture, fermeture, emprunt), en part de la mise.")
+                    }
                 }
                 Section {
                     if let snapshot = wallet.snapshot {
@@ -140,6 +151,41 @@ struct PerpPositionRow: View {
 
     private func signed(_ value: Double) -> String {
         (value > 0 ? "+" : value < 0 ? "−" : "") + dollars(abs(value))
+    }
+}
+
+/// A position closed: side and market, how it ended, net result, entry → exit.
+private struct ClosedPositionRow: View {
+    let position: ClosedPerpPosition
+
+    var body: some View {
+        let green = Color(hex: "#22AB94")
+        let red = Color(hex: "#F23645")
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text("\(position.side == .long ? "▲ LONG" : "▼ SHORT") \(position.market)")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(position.side == .long ? green : red)
+                Text(ending).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text((position.netPnl > 0 ? "+" : position.netPnl < 0 ? "−" : "") + PlanText.dollars(abs(position.netPnl)))
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(position.netPnl >= 0 ? green : red)
+            }
+            Text("\(WalletStore.price(position.entryPrice)) → \(WalletStore.price(position.exitPrice)) · \(PlanText.dollars(position.sizeUsd)) · \(PlanText.share(position.returnOnDeposit)) · \(position.closedAt.formatted(.dateTime.day().month(.abbreviated)))")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var ending: String {
+        switch position.exit {
+        case .market: "fermée"
+        case .takeProfit: "TP"
+        case .stopLoss: "SL"
+        case .liquidation: "liquidée"
+        }
     }
 }
 

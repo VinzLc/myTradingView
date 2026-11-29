@@ -145,6 +145,9 @@ final class ChartModel {
     }
     /// Trade level the horizontal line tool places (nil: a plain level).
     var toolLevel: TradeLevel?
+    /// The wallet's open Jupiter positions on a symbol, drawn on its chart (read in `body`,
+    /// so the chart follows each reading of the wallet).
+    @ObservationIgnored var livePositionSource: (Instrument) -> [JupiterPerpPosition] = { _ in [] }
     var selectedDrawingID: UUID?
     /// Drawing being created.
     var draft: Drawing?
@@ -314,6 +317,7 @@ final class ChartModel {
             geometry: makeGeometry(layout: layout, overlays: overlays),
             drawings: drawings,
             perpMarket: perpMarket,
+            livePositions: instrument.map(livePositionSource) ?? [],
             draft: draft,
             selectedDrawingID: selectedDrawingID,
             alerts: alerts,

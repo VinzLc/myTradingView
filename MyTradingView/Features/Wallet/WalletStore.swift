@@ -14,11 +14,20 @@ final class WalletStore {
             snapshot = nil
             problem = nil
             warned = []
+            known = nil
+            UserDefaults.standard.removeObject(forKey: Keys.knownPositions)
             restart()
         }
     }
     private(set) var snapshot: WalletSnapshot?
     private(set) var problem: String?
+    /// Draw the open positions on the chart of their symbol.
+    var showsOnChart: Bool {
+        didSet { UserDefaults.standard.set(showsOnChart, forKey: Keys.showsOnChart) }
+    }
+    /// Called with a position that was open at the previous reading and is gone (closed or
+    /// liquidated), to leave its mark on the chart.
+    @ObservationIgnored var onPositionClosed: ((JupiterPerpPosition) -> Void)?
 
     @ObservationIgnored private let client = SolanaWalletClient()
     @ObservationIgnored private let notifier: AlertNotifier
@@ -26,17 +35,32 @@ final class WalletStore {
     @ObservationIgnored private var isActive = true
     /// Positions already warned about a liquidation drawing near.
     @ObservationIgnored private var warned: Set<String> = []
+    /// Positions open at the last reading, saved so that one closed while the app was off is
+    /// noticed at the next launch (nil until the first reading of this address).
+    @ObservationIgnored private var known: [JupiterPerpPosition]?
 
     /// Under this distance to liquidation, a position is flagged and notified once.
     static let liquidationWarning = 0.03
 
     private enum Keys {
         static let address = "wallet.address"
+        static let showsOnChart = "wallet.showsOnChart"
+        static let knownPositions = "wallet.knownPositions"
     }
 
     init(notifier: AlertNotifier) {
         self.notifier = notifier
-        address = UserDefaults.standard.string(forKey: Keys.address) ?? ""
+        let defaults = UserDefaults.standard
+        address = defaults.string(forKey: Keys.address) ?? ""
+        showsOnChart = defaults.object(forKey: Keys.showsOnChart) as? Bool ?? true
+        known = defaults.data(forKey: Keys.knownPositions)
+            .flatMap { try? JSONDecoder().decode([JupiterPerpPosition].self, from: $0) }
+    }
+
+    /// Open positions to draw on a chart of `instrument`.
+    func positions(on instrument: Instrument) -> [JupiterPerpPosition] {
+        guard showsOnChart, let snapshot else { return [] }
+        return snapshot.positions.filter { $0.isTraded(on: instrument) }
     }
 
     var isValid: Bool { SolanaWalletClient.isValidAddress(address) }
@@ -69,6 +93,7 @@ final class WalletStore {
             snapshot = fresh
             problem = nil
             warn(about: fresh.positions)
+            noticeClosed(among: fresh.positions)
         } catch {
             problem = "Wallet illisible : \(error.localizedDescription)"
         }
@@ -97,6 +122,20 @@ final class WalletStore {
                           identifier: "liquidation-\(position.id)")
         }
         warned.formIntersection(positions.map(\.id))
+    }
+
+    /// A position is the same one while its account and opening time are: Jupiter reuses the
+    /// account for the next position on the same market and side.
+    private func noticeClosed(among positions: [JupiterPerpPosition]) {
+        if let known {
+            for gone in known where !positions.contains(where: { $0.id == gone.id && $0.openedAt == gone.openedAt }) {
+                onPositionClosed?(gone)
+            }
+        }
+        known = positions
+        if let data = try? JSONEncoder().encode(positions) {
+            UserDefaults.standard.set(data, forKey: Keys.knownPositions)
+        }
     }
 
     static func price(_ value: Double) -> String {

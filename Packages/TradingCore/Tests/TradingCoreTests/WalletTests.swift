@@ -34,6 +34,23 @@ struct WalletTests {
         #expect(try SolanaWalletClient.parsePositions(Data(#"{"dataList":[],"count":0}"#.utf8)).isEmpty)
     }
 
+    @Test func takeProfitAndStopLossOrders() throws {
+        // tpslRequests: the docs (perps-api.jup.ag/v1/docs) give prices as integers with 6 decimals,
+        // the API answers in dollars ("73.15" on a real SOL short, November 2026). Both are read.
+        let json = """
+        {"count":1,"dataList":[{"positionPubkey":"Pos1","marketMint":"So11111111111111111111111111111111111111112",
+          "side":"Short","size":"1000","collateral":"40","collateralUsd":"40000000","leverage":"25","entryPrice":"71.2",
+          "markPrice":"72","liquidationPrice":"73.8","pnlAfterFeesUsd":"-12.5","createdTime":1795900000,
+          "tpslRequests":[
+            {"requestType":"tp","triggerPriceUsd":"68500000","entirePosition":false,"sizePercentage":"50"},
+            {"requestType":"sl","triggerPriceUsd":"73.00","entirePosition":null,"sizePercentage":"100.00"},
+            {"requestType":"tp","triggerPriceUsd":null,"entirePosition":true}]}]}
+        """
+        let p = try #require(try SolanaWalletClient.parsePositions(Data(json.utf8)).first)
+        #expect(p.triggerOrders == 3)
+        #expect(p.triggers == [.init(kind: .takeProfit, price: 68.5, share: 0.5), .init(kind: .stopLoss, price: 73, share: 1)])
+    }
+
     @Test func balancesAndPrices() throws {
         let accounts = """
         {"result":{"value":[

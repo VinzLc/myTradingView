@@ -42,7 +42,26 @@ public enum WalletAsset: String, CaseIterable, Codable, Sendable {
 }
 
 /// An open Jupiter Perps position, as `perps-api.jup.ag/v1/positions` reports it.
-public struct JupiterPerpPosition: Hashable, Sendable, Identifiable {
+public struct JupiterPerpPosition: Hashable, Sendable, Identifiable, Codable {
+    /// A take profit or stop loss standing on the position.
+    public struct Trigger: Hashable, Sendable, Codable {
+        public enum Kind: String, Hashable, Sendable, Codable {
+            case takeProfit, stopLoss
+        }
+
+        public var kind: Kind
+        public var price: Double
+        /// Share of the position it closes (1: all of it).
+        public var share: Double
+
+        public init(kind: Kind, price: Double, share: Double) {
+            self.kind = kind
+            self.price = price
+            self.share = share
+        }
+    }
+
+    /// The position account (Jupiter reuses it for the next position on the same market and side).
     public var id: String
     /// "SOL", "ETH" or "BTC".
     public var market: String
@@ -57,6 +76,8 @@ public struct JupiterPerpPosition: Hashable, Sendable, Identifiable {
     public var pnlUsd: Double
     /// Take-profit and stop-loss requests standing on it.
     public var triggerOrders: Int
+    /// Those of them with a trigger price.
+    public var triggers: [Trigger] = []
     public var openedAt: Date?
 
     /// How far the mark price can still go against the position, as a share of it.
@@ -188,12 +209,30 @@ public struct SolanaWalletClient: Sendable {
                   side == "long" || side == "short" else { return nil }
             let mint = row["marketMint"] as? String ?? ""
             let created = (row["createdTime"] as? NSNumber)?.doubleValue
+            let requests = row["tpslRequests"] as? [[String: Any]] ?? []
+            let reference = number(row, "markPrice") > 0 ? number(row, "markPrice") : number(row, "entryPrice")
+            let triggers: [JupiterPerpPosition.Trigger] = requests.compactMap { request in
+                let kind: JupiterPerpPosition.Trigger.Kind
+                switch (request["requestType"] as? String)?.lowercased() {
+                case "tp": kind = .takeProfit
+                case "sl": kind = .stopLoss
+                default: return nil
+                }
+                // The docs give integers with 6 decimals ("73150000"), the API answers in dollars
+                // ("73.15", November 2026): the reading closest to the position's price is the one.
+                let raw = number(request, "triggerPriceUsd")
+                guard raw > 0, reference > 0 else { return nil }
+                let price = [raw, raw / 1_000_000].min { abs(log($0 / reference)) < abs(log($1 / reference)) } ?? raw
+                let percentage = number(request, "sizePercentage")
+                let share = request["entirePosition"] as? Bool == true || percentage <= 0 ? 1 : min(1, percentage / 100)
+                return JupiterPerpPosition.Trigger(kind: kind, price: price, share: share)
+            }
             return JupiterPerpPosition(
                 id: id, market: markets[mint] ?? String(mint.prefix(4)), side: side == "long" ? .long : .short,
                 sizeUsd: number(row, "size"), collateralUsd: number(row, "collateral"), leverage: number(row, "leverage"),
                 entryPrice: number(row, "entryPrice"), markPrice: number(row, "markPrice"),
                 liquidationPrice: number(row, "liquidationPrice"), pnlUsd: number(row, "pnlAfterFeesUsd"),
-                triggerOrders: (row["tpslRequests"] as? [Any])?.count ?? 0,
+                triggerOrders: (row["tpslRequests"] as? [Any])?.count ?? 0, triggers: triggers,
                 openedAt: created.map { Date(timeIntervalSince1970: $0) })
         }
     }

@@ -27,6 +27,8 @@ struct ChartRenderInput {
     var drawings: [Drawing]
     /// Jupiter's market for the displayed symbol: its fees go into the gains shown on trade levels.
     var perpMarket: PerpMarket?
+    /// The wallet's open Jupiter positions on the displayed symbol.
+    var livePositions: [JupiterPerpPosition] = []
     /// Drawing being created.
     var draft: Drawing?
     var selectedDrawingID: UUID?
@@ -193,7 +195,9 @@ struct ChartRenderer {
         }
         drawLastPriceLine(&main, scale: mainScale)
         drawAlertLines(&main)
+        drawLivePositions(&main)
         drawDrawings(&main)
+        drawLevelLabels(&main)
 
         for i in panes.indices {
             var pane = context
@@ -792,9 +796,6 @@ struct ChartRenderer {
             path.addLine(to: CGPoint(x: layout.plotWidth, y: y))
             let dash: [CGFloat] = drawing.tradeLevel?.isPast == true ? [6, 4] : []
             context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, dash: dash))
-            if let level = drawing.tradeLevel, y >= layout.main.minY, y <= layout.main.maxY {
-                drawTradeLabel(tradeLabel(drawing, level: level, price: anchor.price), y: y, color: color, in: &context)
-            }
         case .trendLine:
             guard let (a, b) = DrawingShapes.trendSegment(drawing, geometry: geo) else { return }
             var path = Path()
@@ -827,7 +828,8 @@ struct ChartRenderer {
             }
             return text
         case .goalTakeProfit:
-            guard let entry = TradeLevels.entry(in: input.drawings),
+            // A real position, when there is one, is the one aimed at.
+            guard let entry = TradeLevels.entry(in: input.drawings + input.livePositions.map(\.entryLevel)),
                   let outcome = TradeLevels.outcome(closingAt: price, entry: entry, market: input.perpMarket) else { return level.title }
             var text = "\(level.title) · \(PlanText.move(outcome.move))"
             if let pnl = outcome.pnl, let result = outcome.returnOnDeposit {
@@ -835,34 +837,124 @@ struct ChartRenderer {
             }
             return text
         case .liquidation:
-            guard let last = input.lastPrice, last > 0 else { return level.title }
-            return "\(level.title) · à \(String(format: "%.1f %%", abs(price - last) / last * 100)) du cours"
+            return level.title + distanceToPrice(price)
         case .closedLong, .closedShort, .lastTakeProfit:
             return level.title
         }
     }
 
-    /// Label on a trade level: above it on the left, else wherever it clears the legend (right,
-    /// then below the line).
-    private func drawTradeLabel(_ string: String, y: CGFloat, color: Color, in context: inout GraphicsContext) {
+    /// " · à 4.8 % du cours", or nothing without a price.
+    private func distanceToPrice(_ price: Double) -> String {
+        guard let last = input.lastPrice, last > 0 else { return "" }
+        return " · à \(String(format: "%.1f %%", abs(price - last) / last * 100)) du cours"
+    }
+
+    // MARK: Jupiter positions
+
+    /// One line of a real position: price, color, dashed, label.
+    private struct LiveLine {
+        var price: Double
+        var color: Color
+        var dashed: Bool
+        var label: String
+        /// Gold axis tag, with dark text.
+        var onGold = false
+    }
+
+    /// The wallet's real positions, like trade levels but read from Jupiter: entry with its PnL
+    /// (Jupiter's, fees included), liquidation, and the take profits and stop losses standing on it.
+    private func liveLines(_ position: JupiterPerpPosition) -> [LiveLine] {
+        let green = Color(hex: TradeLevel.openLong.colorHex)
+        let red = Color(hex: TradeLevel.liquidation.colorHex)
+        let gold = Color(hex: TradeLevel.goalTakeProfit.colorHex)
+        // Short enough for an iPhone: leverage and size (the deposit follows), Jupiter's PnL.
+        var entry = (position.side == .long ? "▲ LONG" : "▼ SHORT") + " Jupiter"
+        if let size = position.size {
+            entry += " \(PlanText.leverage(size.leverage.rounded())) · \(money(size.size))"
+            entry += " · PnL \(signedMoney(position.pnlUsd)) (\(PlanText.share(position.pnlUsd / size.collateral)))"
+        }
+        var lines = [LiveLine(price: position.entryPrice, color: green, dashed: false, label: entry)]
+        if position.liquidationPrice > 0 {
+            lines.append(LiveLine(price: position.liquidationPrice, color: red, dashed: false,
+                                  label: "Liquidation Jupiter" + distanceToPrice(position.liquidationPrice)))
+        }
+        for trigger in position.triggers {
+            let isTakeProfit = trigger.kind == .takeProfit
+            var label = (isTakeProfit ? "TP Jupiter" : "SL Jupiter")
+                + (trigger.share < 0.995 ? " \(Int((trigger.share * 100).rounded())) %" : "")
+            if let outcome = TradeLevels.outcome(closingAt: trigger.price, entry: position.entryLevel, market: input.perpMarket) {
+                label += " · \(PlanText.move(outcome.move))"
+                if let pnl = outcome.pnl, let result = outcome.returnOnDeposit {
+                    // A partial order closes only its share of the position.
+                    label += " → \(signedMoney(pnl * trigger.share)) (\(PlanText.share(result * trigger.share)))"
+                }
+            }
+            lines.append(LiveLine(price: trigger.price, color: isTakeProfit ? gold : red, dashed: !isTakeProfit,
+                                  label: label, onGold: isTakeProfit))
+        }
+        return lines
+    }
+
+    private func drawLivePositions(_ context: inout GraphicsContext) {
+        let geo = input.geometry
+        for position in input.livePositions {
+            for line in liveLines(position) {
+                let y = crisp(geo.y(forPrice: line.price))
+                guard y >= layout.main.minY, y <= layout.main.maxY else { continue }
+                var path = Path()
+                path.move(to: CGPoint(x: 0, y: y))
+                path.addLine(to: CGPoint(x: layout.plotWidth, y: y))
+                context.stroke(path, with: .color(line.color), style: StrokeStyle(lineWidth: 1.5, dash: line.dashed ? [6, 4] : []))
+            }
+        }
+    }
+
+    /// Labels of the real positions' lines and of the trade levels drawn, placed together so that
+    /// levels close to one another (a stop at the entry) keep readable labels.
+    private func drawLevelLabels(_ context: inout GraphicsContext) {
+        let geo = input.geometry
+        var labels: [(text: String, y: CGFloat, color: Color)] = []
+        for position in input.livePositions {
+            for line in liveLines(position) {
+                labels.append((line.label, crisp(geo.y(forPrice: line.price)), line.color))
+            }
+        }
+        for drawing in input.drawings + [input.draft].compactMap({ $0 }) {
+            guard drawing.kind == .horizontalLine, let level = drawing.tradeLevel, let anchor = drawing.points.first else { continue }
+            labels.append((tradeLabel(drawing, level: level, price: anchor.price), crisp(geo.y(forPrice: anchor.price)),
+                           Color(hex: drawing.colorHex)))
+        }
+        var placed: [CGRect] = []
+        for label in labels where label.y >= layout.main.minY && label.y <= layout.main.maxY {
+            placed.append(drawTradeLabel(label.text, y: label.y, color: label.color, avoiding: placed, in: &context))
+        }
+    }
+
+    /// Label on a level: above it on the left if that spot is free, else the spot (right, below,
+    /// one row further) that hides the least of the legend and of the labels already placed.
+    private func drawTradeLabel(_ string: String, y: CGFloat, color: Color, avoiding placed: [CGRect],
+                                in context: inout GraphicsContext) -> CGRect {
         let resolved = context.resolve(Text(string).font(.system(size: 10, weight: .semibold).monospacedDigit()).foregroundStyle(color))
         let size = resolved.measure(in: CGSize(width: layout.plotWidth, height: 40))
         let width = size.width + 8
         let height = size.height + 2
         let left: CGFloat = 6
         let right = max(6, layout.plotWidth - width - 6)
-        let tops = [y - height - 2, y + 2].filter { $0 > layout.main.minY && $0 + height < layout.main.maxY }
+        let tops = [y - height - 2, y + 2, y - 2 * height - 4, y + height + 4]
+            .filter { $0 > layout.main.minY && $0 + height < layout.main.maxY }
         let candidates = (tops.isEmpty ? [y + 2] : tops).flatMap { top in
             [CGRect(x: left, y: top, width: width, height: height), CGRect(x: right, y: top, width: width, height: height)]
         }
-        // The spot that hides the least of the legend.
-        let rect = candidates.min { a, b in
-            let overlapA = a.intersection(input.legendFrame)
-            let overlapB = b.intersection(input.legendFrame)
-            return (overlapA.isNull ? 0 : overlapA.width * overlapA.height) < (overlapB.isNull ? 0 : overlapB.width * overlapB.height)
-        } ?? candidates[0]
+        func hidden(_ rect: CGRect) -> CGFloat {
+            ([input.legendFrame] + placed).reduce(0) { total, other in
+                let overlap = rect.intersection(other)
+                return total + (overlap.isNull ? 0 : overlap.width * overlap.height)
+            }
+        }
+        let rect = candidates.min { hidden($0) < hidden($1) } ?? candidates[0]
         context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(theme.background.opacity(0.75)))
         context.draw(resolved, at: CGPoint(x: rect.minX + 4, y: rect.midY), anchor: .leading)
+        return rect
     }
 
     private func money(_ value: Double) -> String { PlanText.dollars(value) }
@@ -948,6 +1040,15 @@ struct ChartRenderer {
             let onGold = drawing.tradeLevel?.isTakeProfit == true && drawing.colorHex == drawing.tradeLevel?.colorHex
             tag(&context, input.priceFormat.string(anchor.price), y: y, background: Color(hex: drawing.colorHex),
                 foreground: onGold ? .black : .white)
+        }
+
+        for position in input.livePositions {
+            for line in liveLines(position) {
+                let y = mainScale.y(line.price)
+                guard y > layout.main.minY, y < layout.main.maxY else { continue }
+                tag(&context, input.priceFormat.string(line.price), y: y, background: line.color,
+                    foreground: line.onGold ? .black : .white)
+            }
         }
 
         if let plan = input.plan {

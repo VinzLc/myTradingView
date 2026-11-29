@@ -17,8 +17,13 @@ struct WalletView: View {
             }
 
             if wallet.isValid {
-                Section("Positions perps Jupiter") {
+                Section {
                     PerpPositionsList(wallet: wallet)
+                    Toggle("Afficher sur le graphique", isOn: Bindable(wallet).showsOnChart)
+                } header: {
+                    Text("Positions perps Jupiter")
+                } footer: {
+                    Text("Sur le graphique du symbole : entrée et PnL, liquidation, TP et SL posés sur Jupiter. À la fermeture, un niveau gris « fermé » reste à l'entrée.")
                 }
                 Section {
                     if let snapshot = wallet.snapshot {

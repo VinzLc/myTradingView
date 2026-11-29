@@ -93,6 +93,11 @@ final class AppModel {
             self?.openInstrument(withID: id, timeframe: timeframe)
         }
         allocation.walletValue = { [weak self] in self?.wallet.portfolioValue }
+        // Real Jupiter positions on their chart; once closed, a grey level stays at their entry.
+        chart.livePositionSource = { [weak self] instrument in self?.wallet.positions(on: instrument) ?? [] }
+        wallet.onPositionClosed = { [weak self] position in
+            self?.chart.addDrawing(position.closedLevel, to: "binance:\(position.market)USDT")
+        }
         signals.trendSettings = { [weak self] in
             self?.chart.indicators.first { $0.kind == .trend }.map(TrendSettings.init) ?? TrendSettings()
         }

@@ -50,6 +50,24 @@ struct TradeLevelTests {
         #expect(TradeLevels.entry(in: [level(.liquidation, at: 50)]) == nil)
     }
 
+    @Test func realPositionLevels() {
+        let position = JupiterPerpPosition(id: "Pos1", market: "SOL", side: .long, sizeUsd: 1_000, collateralUsd: 40,
+                                           leverage: 24.9, entryPrice: 71.2, markPrice: 72, liquidationPrice: 68.6,
+                                           pnlUsd: 9.8, triggerOrders: 0, openedAt: Date(timeIntervalSince1970: 1_795_900_000))
+        // Sized from its real size and deposit, so the gains match Jupiter's size.
+        #expect(position.entryLevel.tradeLevel == .openLong && position.entryLevel.position?.size == 1_000)
+        // Once closed: a grey level at its entry, with the same id on every device.
+        #expect(position.closedLevel.tradeLevel == .closedLong && position.closedLevel.points.first?.price == 71.2)
+        #expect(position.closedLevel.id == position.closedLevel.id && position.closedLevel.id != position.entryLevel.id)
+        // The next position on the same account is another one.
+        var next = position
+        next.openedAt = Date(timeIntervalSince1970: 1_796_000_000)
+        #expect(next.closedLevel.id != position.closedLevel.id)
+        let sol = Instrument(symbol: "SOLUSDT", name: "SOL", source: .binance, assetClass: .crypto)
+        let btc = Instrument(symbol: "BTCUSDT", name: "BTC", source: .binance, assetClass: .crypto)
+        #expect(position.isTraded(on: sol) && !position.isTraded(on: btc))
+    }
+
     @Test func drawingsSavedBeforeTradeLevelsStillDecode() throws {
         let json = ##"[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","kind":"horizontalLine","points":[{"time":0,"price":70}],"colorHex":"#FF9800","extendRight":false}]"##
         let drawings = try JSONDecoder().decode([Drawing].self, from: Data(json.utf8))

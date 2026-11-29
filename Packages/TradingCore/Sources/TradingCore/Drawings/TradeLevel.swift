@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// What a horizontal level marks in a leveraged trade: where a position was opened (still
@@ -93,5 +94,43 @@ public enum TradeLevels {
         // Liquidated before losing more than the deposit.
         let bounded = max(result, -1)
         return LevelOutcome(move: move, pnl: bounded * position.collateral, returnOnDeposit: bounded)
+    }
+}
+
+extension JupiterPerpPosition {
+    /// The position as a sized entry level: what the gains of take profits refer to.
+    public var entryLevel: Drawing {
+        var level = Drawing(kind: .horizontalLine, points: [ChartPoint(time: openedAt?.timeIntervalSince1970 ?? 0, price: entryPrice)],
+                            tradeLevel: side == .long ? .openLong : .openShort, position: size)
+        level.id = UUID(stableFrom: "jupiter-entry-\(id)-\(openedAt?.timeIntervalSince1970 ?? 0)")
+        return level
+    }
+
+    /// The level left on the chart once the position is closed, with the same id on every
+    /// device reading the wallet, so that they never add it twice.
+    public var closedLevel: Drawing {
+        var level = Drawing(kind: .horizontalLine, points: [ChartPoint(time: openedAt?.timeIntervalSince1970 ?? 0, price: entryPrice)],
+                            tradeLevel: side == .long ? .closedLong : .closedShort, position: size)
+        level.id = UUID(stableFrom: "jupiter-closed-\(id)-\(openedAt?.timeIntervalSince1970 ?? 0)")
+        return level
+    }
+
+    /// Deposit and leverage, the leverage taken as size over deposit so that the size is exact.
+    public var size: PositionSize? {
+        collateralUsd > 0 && sizeUsd > 0 ? PositionSize(collateral: collateralUsd, leverage: sizeUsd / collateralUsd) : nil
+    }
+
+    /// Whether the position is on a chart of this symbol ("SOLUSDT" for the SOL market).
+    public func isTraded(on instrument: Instrument) -> Bool {
+        let symbol = instrument.symbol.uppercased()
+        return instrument.assetClass == .crypto && (symbol == "\(market)USDT" || symbol == "\(market)USDC")
+    }
+}
+
+extension UUID {
+    /// The same UUID for the same text, on every device.
+    init(stableFrom text: String) {
+        let d = Array(SHA256.hash(data: Data(text.utf8)))
+        self.init(uuid: (d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8], d[9], d[10], d[11], d[12], d[13], d[14], d[15]))
     }
 }

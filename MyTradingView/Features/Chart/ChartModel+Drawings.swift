@@ -163,6 +163,20 @@ extension ChartModel {
         if persist { persistDrawings() }
     }
 
+    /// Adds a drawing to a symbol's chart, displayed or not, unless it is already there.
+    func addDrawing(_ drawing: Drawing, to instrumentID: Instrument.ID) {
+        if instrument?.id == instrumentID {
+            guard !drawings.contains(where: { $0.id == drawing.id }) else { return }
+            drawings.append(drawing)
+            persistDrawings()
+        } else {
+            var list = drawingStore.drawings(for: instrumentID)
+            guard !list.contains(where: { $0.id == drawing.id }) else { return }
+            list.append(drawing)
+            drawingStore.set(list, for: instrumentID)
+        }
+    }
+
     func removeDrawing(_ id: UUID) {
         drawings.removeAll { $0.id == id }
         if selectedDrawingID == id { selectedDrawingID = nil }

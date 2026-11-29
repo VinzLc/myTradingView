@@ -598,6 +598,17 @@ enum PlanText {
         return (value < 0 ? "−" : "") + grouped + text.dropFirst(digits.count) + " $"
     }
 
+    /// "+12.40 $", "−1 548 $".
+    static func signedDollars(_ value: Double) -> String {
+        (value > 0 ? "+" : value < 0 ? "−" : "") + dollars(abs(value))
+    }
+
+    /// " · à 4.8 % du cours", or nothing without a price.
+    static func distance(_ price: Double, from last: Double?) -> String {
+        guard let last, last > 0 else { return "" }
+        return " · à \(String(format: "%.1f %%", abs(price - last) / last * 100)) du cours"
+    }
+
     /// Move to a price, as a share of the entry: "+0.27 %".
     static func move(_ fraction: Double) -> String {
         PriceFormat.percent(fraction * 100)

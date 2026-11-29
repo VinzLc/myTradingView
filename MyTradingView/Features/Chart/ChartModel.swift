@@ -140,10 +140,7 @@ final class ChartModel {
             guard activeTool != oldValue else { return }
             draft = nil
             isAwaitingSecondPoint = false
-            if activeTool != nil {
-                selectedDrawingID = nil
-                selectedAlertID = nil
-            }
+            if activeTool != nil { selection = nil }
         }
     }
     /// Trade level the horizontal line tool places (nil: a plain level).
@@ -153,12 +150,28 @@ final class ChartModel {
     @ObservationIgnored var livePositionSource: (Instrument) -> [JupiterPerpPosition] = { _ in [] }
     /// The last Jupiter position closed on a symbol (from the wallet's trades).
     @ObservationIgnored var lastClosedSource: (Instrument) -> ClosedPerpPosition? = { _ in nil }
-    /// A drawing or a price alert can be selected, not both.
+    /// One thing at a time is selected: a drawing, a price alert or a line of a real position.
     var selectedDrawingID: UUID? {
-        didSet { if selectedDrawingID != nil { selectedAlertID = nil } }
+        didSet {
+            guard selectedDrawingID != nil else { return }
+            selectedAlertID = nil
+            selectedPositionLine = nil
+        }
     }
     var selectedAlertID: UUID? {
-        didSet { if selectedAlertID != nil { selectedDrawingID = nil } }
+        didSet {
+            guard selectedAlertID != nil else { return }
+            selectedDrawingID = nil
+            selectedPositionLine = nil
+        }
+    }
+    /// Key of the selected `PositionLine`.
+    var selectedPositionLine: String? {
+        didSet {
+            guard selectedPositionLine != nil else { return }
+            selectedDrawingID = nil
+            selectedAlertID = nil
+        }
     }
     /// Level of the alert being dragged, before it is saved on release.
     var alertPreview: (id: UUID, price: Double)?
@@ -336,7 +349,8 @@ final class ChartModel {
             drawings: drawings,
             perpMarket: perpMarket,
             livePositions: instrument.map(livePositionSource) ?? [],
-            lastClosedPosition: instrument.flatMap(lastClosedSource),
+            positionLines: positionLines,
+            selectedPositionLine: selectedPositionLine,
             draft: draft,
             selectedDrawingID: selectedDrawingID,
             // The alert being dragged is drawn at its new level.
@@ -396,8 +410,7 @@ final class ChartModel {
         if instrument == self.instrument, phase != .idle, !isFailed { return }
         if instrument != self.instrument {
             cancelDrawing()
-            selectedDrawingID = nil
-            selectedAlertID = nil
+            selection = nil
             alertPreview = nil
             drawings = drawingStore.drawings(for: instrument.id)
         }

@@ -187,6 +187,8 @@ final class ChartInteraction {
         let current = model.selection
         let target = current.flatMap { tapHits.contains($0) ? $0 : nil } ?? tapHits[0]
         grabbedSelection = target == current
+        // A real position's line can't be moved: a tap selects it (on release), a drag pans.
+        if case .positionLine = target { return false }
         #if os(iOS)
         // Touch screens: a drawing or an alert must already be selected to be dragged,
         // so that panning across a line never moves it by accident.
@@ -205,6 +207,8 @@ final class ChartInteraction {
         case .alert(let id):
             guard let alert = model.alertSource().first(where: { $0.id == id }) else { return false }
             mode = .movingAlert(id: id, original: alert.price, start: location)
+        case .positionLine:
+            return false
         }
         return true
     }

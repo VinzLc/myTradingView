@@ -156,6 +156,10 @@ struct ChartView: View {
             AlertSelectionBar(model: model, alert: alert)
                 .fixedSize()
                 .position(anchor)
+        } else if let line = model.selectedPositionLineValue {
+            PositionLineBar(line: line, priceFormat: model.priceFormat, onCreateAlert: onCreateAlert)
+                .fixedSize()
+                .position(anchor)
         }
     }
 

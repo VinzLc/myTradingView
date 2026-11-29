@@ -29,8 +29,9 @@ struct ChartRenderInput {
     var perpMarket: PerpMarket?
     /// The wallet's open Jupiter positions on the displayed symbol.
     var livePositions: [JupiterPerpPosition] = []
-    /// The last one closed on it, from the wallet's trades.
-    var lastClosedPosition: ClosedPerpPosition?
+    /// Their lines and those of the last one closed (see PositionLines).
+    var positionLines: [PositionLine] = []
+    var selectedPositionLine: String?
     /// Drawing being created.
     var draft: Drawing?
     var selectedDrawingID: UUID?
@@ -850,95 +851,22 @@ struct ChartRenderer {
         }
     }
 
-    /// " · à 4.8 % du cours", or nothing without a price.
     private func distanceToPrice(_ price: Double) -> String {
-        guard let last = input.lastPrice, last > 0 else { return "" }
-        return " · à \(String(format: "%.1f %%", abs(price - last) / last * 100)) du cours"
+        PlanText.distance(price, from: input.lastPrice)
     }
 
     // MARK: Jupiter positions
 
-    /// One line of a real position: price, color, dashed, label.
-    private struct LiveLine {
-        var price: Double
-        var color: Color
-        var dashed: Bool
-        var label: String
-        /// Gold axis tag, with dark text.
-        var onGold = false
-    }
-
-    /// The wallet's real positions, like trade levels but read from Jupiter: entry with its PnL
-    /// (Jupiter's, fees included), liquidation, and the take profits and stop losses standing on it.
-    private func liveLines(_ position: JupiterPerpPosition) -> [LiveLine] {
-        let green = Color(hex: TradeLevel.openLong.colorHex)
-        let red = Color(hex: TradeLevel.liquidation.colorHex)
-        let gold = Color(hex: TradeLevel.goalTakeProfit.colorHex)
-        // Short enough for an iPhone: leverage and size (the deposit follows), Jupiter's PnL.
-        var entry = (position.side == .long ? "▲ LONG" : "▼ SHORT") + " Jupiter"
-        if let size = position.size {
-            entry += " \(PlanText.leverage(size.leverage.rounded())) · \(money(size.size))"
-            entry += " · PnL \(signedMoney(position.pnlUsd)) (\(PlanText.share(position.pnlUsd / size.collateral)))"
-        }
-        var lines = [LiveLine(price: position.entryPrice, color: green, dashed: false, label: entry)]
-        if position.liquidationPrice > 0 {
-            lines.append(LiveLine(price: position.liquidationPrice, color: red, dashed: false,
-                                  label: "Liquidation Jupiter" + distanceToPrice(position.liquidationPrice)))
-        }
-        for trigger in position.triggers {
-            let isTakeProfit = trigger.kind == .takeProfit
-            var label = (isTakeProfit ? "TP Jupiter" : "SL Jupiter")
-                + (trigger.share < 0.995 ? " \(Int((trigger.share * 100).rounded())) %" : "")
-            if let outcome = TradeLevels.outcome(closingAt: trigger.price, entry: position.entryLevel, market: input.perpMarket) {
-                label += " · \(PlanText.move(outcome.move))"
-                if let pnl = outcome.pnl, let result = outcome.returnOnDeposit {
-                    // A partial order closes only its share of the position.
-                    label += " → \(signedMoney(pnl * trigger.share)) (\(PlanText.share(result * trigger.share)))"
-                }
-            }
-            lines.append(LiveLine(price: trigger.price, color: isTakeProfit ? gold : red, dashed: !isTakeProfit,
-                                  label: label, onGold: isTakeProfit))
-        }
-        return lines
-    }
-
-    /// The last position closed: its entry in grey, and its exit: gold when it took a profit,
-    /// red when liquidated or stopped, grey for a loss taken by hand.
-    private func closedLines(_ position: ClosedPerpPosition) -> [LiveLine] {
-        let grey = Color(hex: TradeLevel.closedLong.colorHex)
-        let red = Color(hex: TradeLevel.liquidation.colorHex)
-        let gold = Color(hex: TradeLevel.lastTakeProfit.colorHex)
-        let dates = "\(position.openedAt.formatted(.dateTime.day().month(.abbreviated))) → \(position.closedAt.formatted(.dateTime.day().month(.abbreviated)))"
-        let entry = LiveLine(price: position.entryPrice, color: grey, dashed: true,
-                             label: "\(position.side == .long ? "LONG" : "SHORT") fermé · \(money(position.sizeUsd)) · \(dates)")
-        let result = "\(signedMoney(position.netPnl)) (\(PlanText.share(position.returnOnDeposit)))"
-        let exit: LiveLine = switch position.exit {
-        case .liquidation:
-            LiveLine(price: position.exitPrice, color: red, dashed: true, label: "Liquidé · \(result)")
-        case .stopLoss:
-            LiveLine(price: position.exitPrice, color: red, dashed: true, label: "SL touché · \(result)")
-        case .market, .takeProfit:
-            position.netPnl >= 0
-                ? LiveLine(price: position.exitPrice, color: gold, dashed: true, label: "Dernier TP · \(result)", onGold: true)
-                : LiveLine(price: position.exitPrice, color: grey, dashed: true, label: "Sortie · \(result)")
-        }
-        return [entry, exit]
-    }
-
-    /// Lines of the real positions: the open ones, then the last one closed.
-    private var positionLines: [LiveLine] {
-        input.livePositions.flatMap(liveLines) + (input.lastClosedPosition.map(closedLines) ?? [])
-    }
-
     private func drawLivePositions(_ context: inout GraphicsContext) {
         let geo = input.geometry
-        for line in positionLines {
+        for line in input.positionLines {
             let y = crisp(geo.y(forPrice: line.price))
             guard y >= layout.main.minY, y <= layout.main.maxY else { continue }
             var path = Path()
             path.move(to: CGPoint(x: 0, y: y))
             path.addLine(to: CGPoint(x: layout.plotWidth, y: y))
-            context.stroke(path, with: .color(line.color), style: StrokeStyle(lineWidth: 1.5, dash: line.dashed ? [6, 4] : []))
+            let width: CGFloat = line.key == input.selectedPositionLine ? 2.5 : 1.5
+            context.stroke(path, with: .color(line.color), style: StrokeStyle(lineWidth: width, dash: line.dashed ? [6, 4] : []))
         }
     }
 
@@ -947,7 +875,7 @@ struct ChartRenderer {
     private func drawLevelLabels(_ context: inout GraphicsContext) {
         let geo = input.geometry
         var labels: [(text: String, y: CGFloat, color: Color)] = []
-        for line in positionLines {
+        for line in input.positionLines {
             labels.append((line.label, crisp(geo.y(forPrice: line.price)), line.color))
         }
         for drawing in input.drawings + [input.draft].compactMap({ $0 }) {
@@ -1073,7 +1001,7 @@ struct ChartRenderer {
                 foreground: onGold ? .black : .white)
         }
 
-        for line in positionLines {
+        for line in input.positionLines {
             let y = mainScale.y(line.price)
             guard y > layout.main.minY, y < layout.main.maxY else { continue }
             tag(&context, input.priceFormat.string(line.price), y: y, background: line.color,

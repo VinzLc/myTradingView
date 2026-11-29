@@ -70,11 +70,11 @@ struct ChartCommands: Commands {
                 case .alert(let id):
                     app.alerts.remove(id)
                     app.chart.selectedAlertID = nil
-                case nil: break
+                case .positionLine, nil: break
                 }
             }
             .keyboardShortcut(.delete, modifiers: .command)
-            .disabled(app.chart.selection == nil)
+            .disabled(app.chart.selectedDrawingID == nil && app.chart.selectedAlertID == nil)
             Divider()
             Button("Revenir aux dernières bougies") { app.chart.resetView() }
                 .keyboardShortcut("r", modifiers: [.command, .option])

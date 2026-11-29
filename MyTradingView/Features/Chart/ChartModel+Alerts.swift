@@ -1,10 +1,12 @@
 import SwiftUI
 import TradingCore
 
-/// What can be selected on the chart: a drawing or a price alert.
+/// What can be selected on the chart: a drawing, a price alert, or a line of a real
+/// position (by its key: it can't be moved, only given an alert).
 enum ChartSelection: Equatable {
     case drawing(UUID)
     case alert(UUID)
+    case positionLine(String)
 }
 
 /// Price alerts on the chart: selected with a tap like a level, dragged to another price
@@ -16,20 +18,37 @@ extension ChartModel {
     }
 
     var selection: ChartSelection? {
-        get { selectedDrawingID.map(ChartSelection.drawing) ?? selectedAlertID.map(ChartSelection.alert) }
+        get {
+            selectedDrawingID.map(ChartSelection.drawing) ?? selectedAlertID.map(ChartSelection.alert)
+                ?? selectedPositionLine.map(ChartSelection.positionLine)
+        }
         set {
             switch newValue {
             case .drawing(let id): selectedDrawingID = id
             case .alert(let id): selectedAlertID = id
+            case .positionLine(let key): selectedPositionLine = key
             case nil:
                 selectedDrawingID = nil
                 selectedAlertID = nil
+                selectedPositionLine = nil
             }
         }
     }
 
+    /// Lines of the real Jupiter positions on this symbol: the open ones and the last one closed.
+    var positionLines: [PositionLine] {
+        guard let instrument else { return [] }
+        return PositionLines.make(live: livePositionSource(instrument), lastClosed: lastClosedSource(instrument),
+                                  market: perpMarket, lastPrice: rawCandles.last?.close)
+    }
+
+    var selectedPositionLineValue: PositionLine? {
+        guard let selectedPositionLine else { return nil }
+        return positionLines.first { $0.key == selectedPositionLine }
+    }
+
     /// Everything under a location: the drawing `hitTestDrawing` finds (a handle of the selected
-    /// one first), the other drawings, then the alerts.
+    /// one first), the other drawings, the alerts, then the lines of the real positions.
     func selectables(at location: CGPoint, layout: ChartLayout) -> [ChartSelection] {
         guard layout.main.contains(location) else { return [] }
         let geo = geometry(layout: layout)
@@ -41,6 +60,9 @@ extension ChartModel {
         }
         for alert in alertSource() where abs(geo.y(forPrice: alert.price) - location.y) <= Self.hitTolerance {
             hits.append(.alert(alert.id))
+        }
+        for line in positionLines where abs(geo.y(forPrice: line.price) - location.y) <= Self.hitTolerance {
+            hits.append(.positionLine(line.key))
         }
         return hits
     }

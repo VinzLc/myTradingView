@@ -58,6 +58,25 @@ struct DrawingSelectionBar: View {
                 .help("Prolonger vers la droite")
             }
 
+            // A Fibonacci retracement: an alert on one of its levels.
+            if drawing.kind == .fibonacci, let onCreateAlert, drawing.points.count == 2 {
+                Menu {
+                    ForEach(Fibonacci.levels, id: \.self) { level in
+                        let price = Fibonacci.price(at: level, from: drawing.points[0].price, to: drawing.points[1].price)
+                        Button("\(String(format: "%g", level)) · \(model.priceFormat.string(price))") { onCreateAlert(price) }
+                    }
+                } label: {
+                    Image(systemName: "bell.badge")
+                        .frame(width: 32, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Créer une alerte sur un niveau")
+            }
+
             if drawing.kind == .horizontalLine, let onCreateAlert, let price = drawing.points.first?.price {
                 Button {
                     onCreateAlert(price)
@@ -146,6 +165,42 @@ struct AlertSelectionBar: View {
             }
             .buttonStyle(.plain)
             .help("Supprimer l'alerte (⌘⌫)")
+        }
+        .font(.system(size: 15))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .floatingBackground(in: Capsule())
+    }
+}
+
+/// Bar of a selected line of a real Jupiter position: what it is, its price, and an alert at
+/// that price (the line itself follows Jupiter and can't be moved).
+struct PositionLineBar: View {
+    let line: PositionLine
+    let priceFormat: PriceFormat
+    var onCreateAlert: ((Double) -> Void)?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(line.color)
+                .frame(width: 10, height: 10)
+                .padding(.leading, 4)
+            Text("\(line.title) \(priceFormat.string(line.price))")
+                .font(.footnote.weight(.semibold).monospacedDigit())
+                .padding(.trailing, 4)
+            if let onCreateAlert {
+                Divider().frame(height: 20)
+                Button {
+                    onCreateAlert(line.price)
+                } label: {
+                    Image(systemName: "bell.badge")
+                        .frame(width: 32, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Créer une alerte à ce prix")
+            }
         }
         .font(.system(size: 15))
         .padding(.horizontal, 10)

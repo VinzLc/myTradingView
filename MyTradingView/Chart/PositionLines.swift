@@ -1,0 +1,89 @@
+import SwiftUI
+import TradingCore
+
+/// A line of a real Jupiter position, open or last closed: drawn like a trade level, not
+/// editable (it is what Jupiter reports), and selectable to set an alert at its price.
+struct PositionLine: Equatable {
+    /// Stable while the position lasts, so that a selection holds on across wallet readings.
+    var key: String
+    var price: Double
+    var colorHex: String
+    var dashed: Bool
+    /// Name in the selection bar: "Liquidation Jupiter", "Dernier TP".
+    var title: String
+    /// Label on the chart, with size and result.
+    var label: String
+    /// Gold axis tag, with dark text.
+    var onGold = false
+
+    var color: Color { Color(hex: colorHex) }
+}
+
+enum PositionLines {
+    /// The open positions' lines, then the last closed one's.
+    static func make(live: [JupiterPerpPosition], lastClosed: ClosedPerpPosition?, market: PerpMarket?,
+                     lastPrice: Double?) -> [PositionLine] {
+        live.flatMap { open($0, market: market, lastPrice: lastPrice) } + (lastClosed.map(closed) ?? [])
+    }
+
+    /// Entry with Jupiter's PnL (fees included), liquidation, and the take profits and stop
+    /// losses standing on the position.
+    private static func open(_ position: JupiterPerpPosition, market: PerpMarket?, lastPrice: Double?) -> [PositionLine] {
+        let green = TradeLevel.openLong.colorHex
+        let red = TradeLevel.liquidation.colorHex
+        let gold = TradeLevel.goalTakeProfit.colorHex
+        let key = "open-\(position.id)-\(Int(position.openedAt?.timeIntervalSince1970 ?? 0))"
+        // Short enough for an iPhone: leverage and size (the deposit follows), Jupiter's PnL.
+        let title = (position.side == .long ? "▲ LONG" : "▼ SHORT") + " Jupiter"
+        var entry = title
+        if let size = position.size {
+            entry += " \(PlanText.leverage(size.leverage.rounded())) · \(PlanText.dollars(size.size))"
+            entry += " · PnL \(PlanText.signedDollars(position.pnlUsd)) (\(PlanText.share(position.pnlUsd / size.collateral)))"
+        }
+        var lines = [PositionLine(key: "\(key)-entry", price: position.entryPrice, colorHex: green, dashed: false,
+                                  title: title, label: entry)]
+        if position.liquidationPrice > 0 {
+            lines.append(PositionLine(key: "\(key)-liquidation", price: position.liquidationPrice, colorHex: red, dashed: false,
+                                      title: "Liquidation Jupiter",
+                                      label: "Liquidation Jupiter" + PlanText.distance(position.liquidationPrice, from: lastPrice)))
+        }
+        for (index, trigger) in position.triggers.enumerated() {
+            let isTakeProfit = trigger.kind == .takeProfit
+            let title = (isTakeProfit ? "TP Jupiter" : "SL Jupiter")
+                + (trigger.share < 0.995 ? " \(Int((trigger.share * 100).rounded())) %" : "")
+            var label = title
+            if let outcome = TradeLevels.outcome(closingAt: trigger.price, entry: position.entryLevel, market: market) {
+                label += " · \(PlanText.move(outcome.move))"
+                if let pnl = outcome.pnl, let result = outcome.returnOnDeposit {
+                    // A partial order closes only its share of the position.
+                    label += " → \(PlanText.signedDollars(pnl * trigger.share)) (\(PlanText.share(result * trigger.share)))"
+                }
+            }
+            lines.append(PositionLine(key: "\(key)-trigger\(index)", price: trigger.price, colorHex: isTakeProfit ? gold : red,
+                                      dashed: !isTakeProfit, title: title, label: label, onGold: isTakeProfit))
+        }
+        return lines
+    }
+
+    /// Entry in grey, and the exit: gold when it took a profit, red when liquidated or stopped,
+    /// grey for a loss taken by hand.
+    private static func closed(_ position: ClosedPerpPosition) -> [PositionLine] {
+        let grey = TradeLevel.closedLong.colorHex
+        let red = TradeLevel.liquidation.colorHex
+        let gold = TradeLevel.lastTakeProfit.colorHex
+        let key = "closed-\(position.id)"
+        let dates = "\(position.openedAt.formatted(.dateTime.day().month(.abbreviated))) → \(position.closedAt.formatted(.dateTime.day().month(.abbreviated)))"
+        let entryTitle = "\(position.side == .long ? "LONG" : "SHORT") fermé"
+        let entry = PositionLine(key: "\(key)-entry", price: position.entryPrice, colorHex: grey, dashed: true,
+                                 title: entryTitle, label: "\(entryTitle) · \(PlanText.dollars(position.sizeUsd)) · \(dates)")
+        let result = "\(PlanText.signedDollars(position.netPnl)) (\(PlanText.share(position.returnOnDeposit)))"
+        let (title, color, onGold): (String, String, Bool) = switch position.exit {
+        case .liquidation: ("Liquidé", red, false)
+        case .stopLoss: ("SL touché", red, false)
+        case .market, .takeProfit: position.netPnl >= 0 ? ("Dernier TP", gold, true) : ("Sortie", grey, false)
+        }
+        let exit = PositionLine(key: "\(key)-exit", price: position.exitPrice, colorHex: color, dashed: true,
+                                title: title, label: "\(title) · \(result)", onGold: onGold)
+        return [entry, exit]
+    }
+}

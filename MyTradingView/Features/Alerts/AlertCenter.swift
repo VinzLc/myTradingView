@@ -106,6 +106,13 @@ final class AlertCenter {
         alerts[index] = alert.rearmed(currentPrice: currentPrice(of: alert.instrument) ?? alert.referencePrice)
     }
 
+    /// Moves an alert to another level (dragged on the chart), re-armed from the current price.
+    func move(_ id: UUID, to price: Double) {
+        guard let index = alerts.firstIndex(where: { $0.id == id }) else { return }
+        let alert = alerts[index]
+        alerts[index] = alert.moved(to: price, currentPrice: currentPrice(of: alert.instrument) ?? alert.referencePrice)
+    }
+
     func remove(_ id: UUID) {
         alerts.removeAll { $0.id == id }
     }

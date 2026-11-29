@@ -108,6 +108,52 @@ struct DrawingSelectionBar: View {
     }
 }
 
+/// Edit bar of the selected price alert: its level (it follows a drag), edit, delete.
+struct AlertSelectionBar: View {
+    let model: ChartModel
+    let alert: PriceAlert
+
+    var body: some View {
+        let price = model.alertPreview?.id == alert.id ? model.alertPreview?.price ?? alert.price : alert.price
+        HStack(spacing: 6) {
+            Image(systemName: "bell.fill")
+                .foregroundStyle(ChartRenderer.alertColor)
+                .padding(.leading, 4)
+            Text("\(alert.condition.shortTitle) \(model.priceFormat.string(price))")
+                .font(.footnote.weight(.semibold).monospacedDigit())
+                .padding(.trailing, 4)
+
+            Divider().frame(height: 20)
+
+            Button {
+                model.onEditAlert(alert.id)
+            } label: {
+                Image(systemName: "pencil")
+                    .frame(width: 32, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Modifier l'alerte : sens, prix, note")
+
+            Button(role: .destructive) {
+                model.onRemoveAlert(alert.id)
+                model.selectedAlertID = nil
+            } label: {
+                Image(systemName: "trash")
+                    .foregroundStyle(Color.red)
+                    .frame(width: 32, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Supprimer l'alerte (⌘⌫)")
+        }
+        .font(.system(size: 15))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .floatingBackground(in: Capsule())
+    }
+}
+
 /// One button per trade level: the positions, then the liquidation and take profits.
 struct TradeLevelButtons: View {
     let action: (TradeLevel) -> Void

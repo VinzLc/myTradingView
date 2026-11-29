@@ -17,6 +17,8 @@ import AppKit
 /// - Drawings: with a tool selected, drag from one point to the other (or tap / click
 ///   both points). Drag a selected drawing's line to move it, or a handle to reshape it.
 ///   On touch screens a drawing must be selected (tap) before it can be dragged.
+/// - Price alerts: selected and dragged like a level. A tap on what is already selected
+///   selects what lies under it (an alert set on a drawn level).
 @MainActor
 final class ChartInteraction {
     private enum Mode: Equatable {
@@ -24,6 +26,7 @@ final class ChartInteraction {
         case drawing
         case movingDrawing(id: UUID, original: [ChartPoint], start: CGPoint)
         case movingHandle(id: UUID, index: Int)
+        case movingAlert(id: UUID, original: Double, start: CGPoint)
         /// Dragging the price axis, from the prices displayed when the drag began.
         case scalingPrice(start: ClosedRange<Double>)
         /// Dragging the time axis.
@@ -31,7 +34,9 @@ final class ChartInteraction {
     }
 
     private var mode: Mode = .idle
-    private var tapCandidate: UUID?
+    /// Drawings and alerts under the touch, and whether it grabbed what was already selected.
+    private var tapHits: [ChartSelection] = []
+    private var grabbedSelection = false
     private var draftStartedThisGesture = false
     private var isDragging = false
     private var lastTranslation: CGFloat = 0
@@ -54,7 +59,8 @@ final class ChartInteraction {
             stopInertia()
             lastTranslation = 0
             lastVerticalTranslation = 0
-            tapCandidate = nil
+            tapHits = []
+            grabbedSelection = false
             if let axis = axisMode(at: value.startLocation, model: model, layout: layout) {
                 mode = axis
                 #if os(iOS)
@@ -72,7 +78,7 @@ final class ChartInteraction {
         case .pending:
             if hypot(value.translation.width, value.translation.height) > 6 {
                 longPressTask?.cancel()
-                tapCandidate = nil
+                tapHits = []
                 mode = .panning
                 model.pan(by: value.translation.width)
                 model.shiftPrice(by: value.translation.height, layout: layout)
@@ -107,6 +113,8 @@ final class ChartInteraction {
             model.translateDrawing(id, original: original, from: start, to: value.location, layout: layout)
         case .movingHandle(let id, let index):
             model.moveHandle(id, index: index, to: value.location, layout: layout)
+        case .movingAlert(let id, let original, let start):
+            model.dragAlert(id, from: original, start: start, to: value.location, layout: layout)
         }
     }
 
@@ -117,16 +125,26 @@ final class ChartInteraction {
         case .panning:
             startInertia(velocity: value.velocity.width, model: model)
         case .pending:
-            // A tap: selects the drawing under the finger, or clears the selection.
-            model.selectedDrawingID = tapCandidate
+            // A tap: selects what is under the finger, or clears the selection.
+            model.selection = model.selectionAfterTap(tapHits)
         case .drawing:
             finishDrawing(value, model: model)
-        case .movingDrawing, .movingHandle:
-            model.persistDrawings()
+        case .movingDrawing, .movingHandle, .movingAlert:
+            let moved = hypot(value.translation.width, value.translation.height) > 3
+            if case .movingAlert = mode {
+                if moved { model.commitAlertDrag() } else { model.alertPreview = nil }
+            } else if moved {
+                model.persistDrawings()
+            }
+            // A tap on what was already selected: what lies under it.
+            if !moved, grabbedSelection {
+                model.selection = model.selectionAfterTap(tapHits)
+            }
         default:
             break
         }
-        tapCandidate = nil
+        tapHits = []
+        grabbedSelection = false
         mode = .idle
     }
 
@@ -163,22 +181,30 @@ final class ChartInteraction {
             mode = .drawing
             return true
         }
-        guard let hit = model.hitTestDrawing(at: location, layout: layout) else { return false }
+        tapHits = model.selectables(at: location, layout: layout)
+        guard !tapHits.isEmpty else { return false }
+        // What is selected can be dragged even when something else lies on it.
+        let current = model.selection
+        let target = current.flatMap { tapHits.contains($0) ? $0 : nil } ?? tapHits[0]
+        grabbedSelection = target == current
         #if os(iOS)
-        // Touch screens: a drawing must already be selected to be dragged,
+        // Touch screens: a drawing or an alert must already be selected to be dragged,
         // so that panning across a line never moves it by accident.
-        guard model.selectedDrawingID == hit.id else {
-            tapCandidate = hit.id
-            return false
-        }
+        guard grabbedSelection else { return false }
         #endif
-        model.selectedDrawingID = hit.id
-        switch hit.part {
-        case .handle(let index):
-            mode = .movingHandle(id: hit.id, index: index)
-        case .body:
-            guard let drawing = model.drawings.first(where: { $0.id == hit.id }) else { return false }
-            mode = .movingDrawing(id: hit.id, original: drawing.points, start: location)
+        model.selection = target
+        switch target {
+        case .drawing(let id):
+            if let hit = model.hitTestDrawing(at: location, layout: layout), hit.id == id, case .handle(let index) = hit.part {
+                mode = .movingHandle(id: id, index: index)
+            } else if let drawing = model.drawings.first(where: { $0.id == id }) {
+                mode = .movingDrawing(id: id, original: drawing.points, start: location)
+            } else {
+                return false
+            }
+        case .alert(let id):
+            guard let alert = model.alertSource().first(where: { $0.id == id }) else { return false }
+            mode = .movingAlert(id: id, original: alert.price, start: location)
         }
         return true
     }

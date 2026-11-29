@@ -140,7 +140,10 @@ final class ChartModel {
             guard activeTool != oldValue else { return }
             draft = nil
             isAwaitingSecondPoint = false
-            if activeTool != nil { selectedDrawingID = nil }
+            if activeTool != nil {
+                selectedDrawingID = nil
+                selectedAlertID = nil
+            }
         }
     }
     /// Trade level the horizontal line tool places (nil: a plain level).
@@ -150,7 +153,20 @@ final class ChartModel {
     @ObservationIgnored var livePositionSource: (Instrument) -> [JupiterPerpPosition] = { _ in [] }
     /// The last Jupiter position closed on a symbol (from the wallet's trades).
     @ObservationIgnored var lastClosedSource: (Instrument) -> ClosedPerpPosition? = { _ in nil }
-    var selectedDrawingID: UUID?
+    /// A drawing or a price alert can be selected, not both.
+    var selectedDrawingID: UUID? {
+        didSet { if selectedDrawingID != nil { selectedAlertID = nil } }
+    }
+    var selectedAlertID: UUID? {
+        didSet { if selectedAlertID != nil { selectedDrawingID = nil } }
+    }
+    /// Level of the alert being dragged, before it is saved on release.
+    var alertPreview: (id: UUID, price: Double)?
+    /// Active price alerts of the displayed symbol (see ChartModel+Alerts.swift).
+    @ObservationIgnored var alertSource: () -> [PriceAlert] = { [] }
+    @ObservationIgnored var onMoveAlert: (UUID, Double) -> Void = { _, _ in }
+    @ObservationIgnored var onEditAlert: (UUID) -> Void = { _ in }
+    @ObservationIgnored var onRemoveAlert: (UUID) -> Void = { _ in }
     /// Drawing being created.
     var draft: Drawing?
     /// Two-point drawing whose first point was placed by a tap / click.
@@ -323,7 +339,14 @@ final class ChartModel {
             lastClosedPosition: instrument.flatMap(lastClosedSource),
             draft: draft,
             selectedDrawingID: selectedDrawingID,
-            alerts: alerts,
+            // The alert being dragged is drawn at its new level.
+            alerts: alerts.map { alert in
+                guard let preview = alertPreview, preview.id == alert.id else { return alert }
+                var moved = alert
+                moved.price = preview.price
+                return moved
+            },
+            selectedAlertID: selectedAlertID,
             zoneAlertLevels: zoneLevels,
             liquidity: liquidityLayer,
             legendFrame: legendFrame,
@@ -374,6 +397,8 @@ final class ChartModel {
         if instrument != self.instrument {
             cancelDrawing()
             selectedDrawingID = nil
+            selectedAlertID = nil
+            alertPreview = nil
             drawings = drawingStore.drawings(for: instrument.id)
         }
         self.instrument = instrument

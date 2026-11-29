@@ -64,11 +64,17 @@ struct ChartCommands: Commands {
             Menu("Niveau de position") {
                 TradeLevelButtons { app.chart.selectTool(.horizontalLine, level: $0) }
             }
-            Button("Supprimer le dessin sélectionné") {
-                if let id = app.chart.selectedDrawingID { app.chart.removeDrawing(id) }
+            Button("Supprimer la sélection") {
+                switch app.chart.selection {
+                case .drawing(let id): app.chart.removeDrawing(id)
+                case .alert(let id):
+                    app.alerts.remove(id)
+                    app.chart.selectedAlertID = nil
+                case nil: break
+                }
             }
             .keyboardShortcut(.delete, modifiers: .command)
-            .disabled(app.chart.selectedDrawingID == nil)
+            .disabled(app.chart.selection == nil)
             Divider()
             Button("Revenir aux dernières bougies") { app.chart.resetView() }
                 .keyboardShortcut("r", modifiers: [.command, .option])

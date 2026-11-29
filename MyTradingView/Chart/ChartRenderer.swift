@@ -36,6 +36,7 @@ struct ChartRenderInput {
     var selectedDrawingID: UUID?
     /// Active price alerts of the displayed symbol.
     var alerts: [PriceAlert]
+    var selectedAlertID: UUID?
     /// Current price of the bands watched by Trend zone alerts (displayed symbol and timeframe).
     var zoneAlertLevels: [ZoneAlertLevel]
     /// Estimated liquidation heatmap and live liquidations.
@@ -747,15 +748,19 @@ struct ChartRenderer {
     static let alertColor = Color(hex: "#FFB300")
 
     private func drawAlertLines(_ context: inout GraphicsContext) {
-        let levels = input.alerts.map { ($0.price, Self.alertColor) }
-            + input.zoneAlertLevels.map { ($0.price, Color(hex: $0.colorHex)) }
-        for (price, color) in levels {
+        let levels = input.alerts.map { ($0.price, Self.alertColor, $0.id == input.selectedAlertID) }
+            + input.zoneAlertLevels.map { ($0.price, Color(hex: $0.colorHex), false) }
+        for (price, color, selected) in levels {
             let y = crisp(input.geometry.y(forPrice: price))
             guard y >= layout.main.minY, y <= layout.main.maxY else { continue }
             var path = Path()
             path.move(to: CGPoint(x: 0, y: y))
             path.addLine(to: CGPoint(x: layout.plotWidth, y: y))
-            context.stroke(path, with: .color(color.opacity(0.9)), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
+            context.stroke(path, with: .color(color.opacity(0.9)), style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: [6, 4]))
+            // A selected alert gets a handle, like a selected drawing: it can be dragged.
+            if selected {
+                drawHandle(at: CGPoint(x: layout.plotWidth / 2, y: y), color: color, in: &context)
+            }
         }
     }
 

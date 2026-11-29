@@ -96,6 +96,17 @@ final class AppModel {
         // Real Jupiter positions on their chart, and the last one closed.
         chart.livePositionSource = { [weak self] instrument in self?.wallet.positions(on: instrument) ?? [] }
         chart.lastClosedSource = { [weak self] instrument in self?.wallet.lastClosed(on: instrument) }
+        // Price alerts selected and dragged on the chart.
+        chart.alertSource = { [weak self] in
+            guard let self else { return [] }
+            return alerts.activeAlerts(for: chart.instrument?.id)
+        }
+        chart.onMoveAlert = { [weak self] id, price in self?.alerts.move(id, to: price) }
+        chart.onRemoveAlert = { [weak self] id in self?.alerts.remove(id) }
+        chart.onEditAlert = { [weak self] id in
+            guard let self, let alert = alerts.alert(id) else { return }
+            alertDraft = AlertDraft(editing: alert)
+        }
         signals.trendSettings = { [weak self] in
             self?.chart.indicators.first { $0.kind == .trend }.map(TrendSettings.init) ?? TrendSettings()
         }

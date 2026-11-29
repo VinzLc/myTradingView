@@ -95,6 +95,16 @@ struct AlertTests {
         #expect(old.armedAt == nil && old.armedSince == created)
     }
 
+    @Test func movedOnTheChart() {
+        // An alert above the price dragged under it: it now waits for the price to come down.
+        let up = alert(.crossingUp, at: 110)
+        let moved = up.moved(to: 95, currentPrice: 100, at: Date(timeIntervalSince1970: 5))
+        #expect(moved.price == 95 && moved.condition == .crossingDown && moved.referencePrice == 100)
+        #expect(moved.armedSince == Date(timeIntervalSince1970: 5) && moved.id == up.id && moved.isActive)
+        // "Croise" stays as it is.
+        #expect(alert(.crossing, at: 110).moved(to: 95, currentPrice: 100).condition == .crossing)
+    }
+
     @Test func codable() throws {
         let original = alert(.crossing).triggered(at: Date(timeIntervalSince1970: 1_000), price: 99.5)
         let decoded = try JSONDecoder().decode(PriceAlert.self, from: JSONEncoder().encode(original))

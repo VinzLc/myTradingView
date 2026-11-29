@@ -103,6 +103,18 @@ public struct PriceAlert: Identifiable, Codable, Hashable, Sendable {
         return copy
     }
 
+    /// The alert moved to another level (dragged on the chart), re-armed from the current price.
+    /// "Passe au-dessus" / "en dessous" take the direction that makes sense from there, so that a
+    /// level dragged to the other side of the price still fires when the price reaches it.
+    public func moved(to level: Double, currentPrice: Double, at date: Date = Date()) -> PriceAlert {
+        var copy = self
+        copy.price = level
+        if condition != .crossing {
+            copy.condition = Self.suggestedCondition(for: level, current: currentPrice)
+        }
+        return copy.rearmed(currentPrice: currentPrice, at: date)
+    }
+
     /// Re-armed alert (after it fired or was edited), starting from the current price.
     public func rearmed(currentPrice: Double, at date: Date = Date()) -> PriceAlert {
         var copy = self

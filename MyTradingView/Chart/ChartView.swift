@@ -112,7 +112,7 @@ struct ChartView: View {
     @ViewBuilder
     private func signalBanner(layout: ChartLayout) -> some View {
         let bars = model.candles
-        if model.activeTool == nil, model.selectedDrawingID == nil, bars.count > 3, let signal = signals.last,
+        if model.activeTool == nil, model.selection == nil, bars.count > 3, let signal = signals.last,
            plan != nil || signal.barTime >= bars[bars.count - 3].time {
             Button {
                 if let onShowPlan, plan != nil { onShowPlan(signal) } else { onShowSignals?() }
@@ -150,6 +150,10 @@ struct ChartView: View {
                 .position(anchor)
         } else if let drawing = model.selectedDrawing {
             DrawingSelectionBar(model: model, drawing: drawing, onCreateAlert: onCreateAlert)
+                .fixedSize()
+                .position(anchor)
+        } else if let alert = model.selectedAlert {
+            AlertSelectionBar(model: model, alert: alert)
                 .fixedSize()
                 .position(anchor)
         }

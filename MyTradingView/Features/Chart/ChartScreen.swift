@@ -193,10 +193,15 @@ struct ChartToolbar: View {
             Menu {
                 ForEach(DrawingKind.allCases) { kind in
                     Button {
-                        chart.activeTool = kind
+                        chart.selectTool(kind)
                     } label: {
                         Label(kind.title, systemImage: kind.systemImage)
                     }
+                }
+                Menu {
+                    TradeLevelButtons { chart.selectTool(.horizontalLine, level: $0) }
+                } label: {
+                    Label("Niveau de position", systemImage: "chart.line.text.clipboard")
                 }
                 Divider()
                 Toggle("Aimant (s'accroche aux OHLC)", isOn: $chart.magnetEnabled)
@@ -207,7 +212,7 @@ struct ChartToolbar: View {
                     }
                 }
             } label: {
-                Image(systemName: chart.activeTool?.systemImage ?? "pencil.and.outline")
+                Image(systemName: chart.toolLevel?.systemImage ?? chart.activeTool?.systemImage ?? "pencil.and.outline")
                     .font(.system(size: 14))
                     .foregroundStyle(chart.activeTool == nil ? Color.primary : Color.accentColor)
                     .frame(width: 32, height: 30)

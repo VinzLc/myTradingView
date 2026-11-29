@@ -136,12 +136,15 @@ final class ChartModel {
     /// Tool waiting for the user to place a drawing (nil = normal cursor).
     var activeTool: DrawingKind? {
         didSet {
+            if activeTool != .horizontalLine { toolLevel = nil }
             guard activeTool != oldValue else { return }
             draft = nil
             isAwaitingSecondPoint = false
             if activeTool != nil { selectedDrawingID = nil }
         }
     }
+    /// Trade level the horizontal line tool places (nil: a plain level).
+    var toolLevel: TradeLevel?
     var selectedDrawingID: UUID?
     /// Drawing being created.
     var draft: Drawing?
@@ -310,6 +313,7 @@ final class ChartModel {
             compact: compact,
             geometry: makeGeometry(layout: layout, overlays: overlays),
             drawings: drawings,
+            perpMarket: perpMarket,
             draft: draft,
             selectedDrawingID: selectedDrawingID,
             alerts: alerts,

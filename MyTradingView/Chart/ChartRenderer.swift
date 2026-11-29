@@ -25,6 +25,8 @@ struct ChartRenderInput {
     /// Main pane coordinate system (price scale + time mapping).
     var geometry: ChartGeometry
     var drawings: [Drawing]
+    /// Jupiter's market for the displayed symbol: its fees go into the gains shown on trade levels.
+    var perpMarket: PerpMarket?
     /// Drawing being created.
     var draft: Drawing?
     var selectedDrawingID: UUID?
@@ -788,7 +790,11 @@ struct ChartRenderer {
             var path = Path()
             path.move(to: CGPoint(x: 0, y: y))
             path.addLine(to: CGPoint(x: layout.plotWidth, y: y))
-            context.stroke(path, with: .color(color), lineWidth: width)
+            let dash: [CGFloat] = drawing.tradeLevel?.isPast == true ? [6, 4] : []
+            context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, dash: dash))
+            if let level = drawing.tradeLevel, y >= layout.main.minY, y <= layout.main.maxY {
+                drawTradeLabel(tradeLabel(drawing, level: level, price: anchor.price), y: y, color: color, in: &context)
+            }
         case .trendLine:
             guard let (a, b) = DrawingShapes.trendSegment(drawing, geometry: geo) else { return }
             var path = Path()
@@ -803,6 +809,66 @@ struct ChartRenderer {
                 drawHandle(at: point, color: color, in: &context)
             }
         }
+    }
+
+    /// "▲ LONG ouvert · 100 $ x10 = 1 000 $ · PnL +12.40 $ (+12 %)", "TP visé · +3.00 % → +28.80 $ (+29 %)",
+    /// "Liquidation · à 8.2 % du cours". Gains come from the last open position drawn, with the
+    /// current price for its PnL, and follow the lines as they are dragged.
+    private func tradeLabel(_ drawing: Drawing, level: TradeLevel, price: Double) -> String {
+        switch level {
+        case .openLong, .openShort:
+            var text = (level == .openLong ? "▲ " : "▼ ") + level.title
+            guard let position = drawing.position, position.isValid else { return text }
+            text += " · \(money(position.collateral)) \(PlanText.leverage(position.leverage)) = \(money(position.size))"
+            if let last = input.lastPrice,
+               let now = TradeLevels.outcome(closingAt: last, entry: drawing, market: input.perpMarket),
+               let pnl = now.pnl, let result = now.returnOnDeposit {
+                text += " · PnL \(signedMoney(pnl)) (\(PlanText.share(result)))"
+            }
+            return text
+        case .goalTakeProfit:
+            guard let entry = TradeLevels.entry(in: input.drawings),
+                  let outcome = TradeLevels.outcome(closingAt: price, entry: entry, market: input.perpMarket) else { return level.title }
+            var text = "\(level.title) · \(PlanText.move(outcome.move))"
+            if let pnl = outcome.pnl, let result = outcome.returnOnDeposit {
+                text += " → \(signedMoney(pnl)) (\(PlanText.share(result)))"
+            }
+            return text
+        case .liquidation:
+            guard let last = input.lastPrice, last > 0 else { return level.title }
+            return "\(level.title) · à \(String(format: "%.1f %%", abs(price - last) / last * 100)) du cours"
+        case .closedLong, .closedShort, .lastTakeProfit:
+            return level.title
+        }
+    }
+
+    /// Label on a trade level: above it on the left, else wherever it clears the legend (right,
+    /// then below the line).
+    private func drawTradeLabel(_ string: String, y: CGFloat, color: Color, in context: inout GraphicsContext) {
+        let resolved = context.resolve(Text(string).font(.system(size: 10, weight: .semibold).monospacedDigit()).foregroundStyle(color))
+        let size = resolved.measure(in: CGSize(width: layout.plotWidth, height: 40))
+        let width = size.width + 8
+        let height = size.height + 2
+        let left: CGFloat = 6
+        let right = max(6, layout.plotWidth - width - 6)
+        let tops = [y - height - 2, y + 2].filter { $0 > layout.main.minY && $0 + height < layout.main.maxY }
+        let candidates = (tops.isEmpty ? [y + 2] : tops).flatMap { top in
+            [CGRect(x: left, y: top, width: width, height: height), CGRect(x: right, y: top, width: width, height: height)]
+        }
+        // The spot that hides the least of the legend.
+        let rect = candidates.min { a, b in
+            let overlapA = a.intersection(input.legendFrame)
+            let overlapB = b.intersection(input.legendFrame)
+            return (overlapA.isNull ? 0 : overlapA.width * overlapA.height) < (overlapB.isNull ? 0 : overlapB.width * overlapB.height)
+        } ?? candidates[0]
+        context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(theme.background.opacity(0.75)))
+        context.draw(resolved, at: CGPoint(x: rect.minX + 4, y: rect.midY), anchor: .leading)
+    }
+
+    private func money(_ value: Double) -> String { PlanText.dollars(value) }
+
+    private func signedMoney(_ value: Double) -> String {
+        (value > 0 ? "+" : value < 0 ? "−" : "") + PlanText.dollars(abs(value))
     }
 
     private func drawFibonacci(_ drawing: Drawing, in context: inout GraphicsContext, color: Color) {
@@ -878,7 +944,10 @@ struct ChartRenderer {
             guard let anchor = drawing.points.first else { continue }
             let y = mainScale.y(anchor.price)
             guard y > layout.main.minY, y < layout.main.maxY else { continue }
-            tag(&context, input.priceFormat.string(anchor.price), y: y, background: Color(hex: drawing.colorHex), foreground: .white)
+            // Gold is too light for white text.
+            let onGold = drawing.tradeLevel?.isTakeProfit == true && drawing.colorHex == drawing.tradeLevel?.colorHex
+            tag(&context, input.priceFormat.string(anchor.price), y: y, background: Color(hex: drawing.colorHex),
+                foreground: onGold ? .black : .white)
         }
 
         if let plan = input.plan {

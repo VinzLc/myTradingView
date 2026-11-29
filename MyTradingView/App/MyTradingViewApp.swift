@@ -55,12 +55,15 @@ struct ChartCommands: Commands {
             Button("Unités de temps…") { app.isTimeframesPresented = true }
                 .keyboardShortcut("u", modifiers: [.command, .option])
             Divider()
-            Button("Ligne de tendance") { app.chart.activeTool = .trendLine }
+            Button("Ligne de tendance") { app.chart.selectTool(.trendLine) }
                 .keyboardShortcut("t", modifiers: .option)
-            Button("Niveau horizontal") { app.chart.activeTool = .horizontalLine }
+            Button("Niveau horizontal") { app.chart.selectTool(.horizontalLine) }
                 .keyboardShortcut("h", modifiers: .option)
-            Button("Retracement de Fibonacci") { app.chart.activeTool = .fibonacci }
+            Button("Retracement de Fibonacci") { app.chart.selectTool(.fibonacci) }
                 .keyboardShortcut("f", modifiers: .option)
+            Menu("Niveau de position") {
+                TradeLevelButtons { app.chart.selectTool(.horizontalLine, level: $0) }
+            }
             Button("Supprimer le dessin sélectionné") {
                 if let id = app.chart.selectedDrawingID { app.chart.removeDrawing(id) }
             }

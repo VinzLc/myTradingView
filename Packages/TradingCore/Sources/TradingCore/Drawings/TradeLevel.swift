@@ -1,0 +1,97 @@
+import Foundation
+
+/// What a horizontal level marks in a leveraged trade: where a position was opened (still
+/// open or since closed), where it gets liquidated, the take profit last taken and the one
+/// aimed at.
+public enum TradeLevel: String, Codable, CaseIterable, Sendable, Identifiable {
+    case openLong, openShort, closedLong, closedShort, liquidation, lastTakeProfit, goalTakeProfit
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .openLong: "LONG ouvert"
+        case .openShort: "SHORT ouvert"
+        case .closedLong: "LONG fermé"
+        case .closedShort: "SHORT fermé"
+        case .liquidation: "Liquidation"
+        case .lastTakeProfit: "Dernier TP"
+        case .goalTakeProfit: "TP visé"
+        }
+    }
+
+    /// Open positions green, closed ones grey, liquidation red, take profits gold.
+    public var colorHex: String {
+        switch self {
+        case .openLong, .openShort: "#22AB94"
+        case .closedLong, .closedShort: "#787B86"
+        case .liquidation: "#F23645"
+        case .lastTakeProfit, .goalTakeProfit: "#F0B90B"
+        }
+    }
+
+    /// Entry of a position, open or closed.
+    public var isEntry: Bool { side != nil }
+
+    public var isOpen: Bool { self == .openLong || self == .openShort }
+
+    public var side: TradeSignal.Side? {
+        switch self {
+        case .openLong, .closedLong: .long
+        case .openShort, .closedShort: .short
+        case .liquidation, .lastTakeProfit, .goalTakeProfit: nil
+        }
+    }
+
+    public var isTakeProfit: Bool { self == .lastTakeProfit || self == .goalTakeProfit }
+
+    /// Levels of the past (closed position, take profit already taken), drawn dashed.
+    public var isPast: Bool { self == .closedLong || self == .closedShort || self == .lastTakeProfit }
+}
+
+/// A position's deposit (collateral, in USD) and leverage: its size is their product.
+public struct PositionSize: Codable, Hashable, Sendable {
+    public var collateral: Double
+    public var leverage: Double
+
+    public init(collateral: Double, leverage: Double) {
+        self.collateral = collateral
+        self.leverage = leverage
+    }
+
+    public var size: Double { collateral * leverage }
+    public var isValid: Bool { collateral > 0 && leverage > 0 }
+}
+
+/// What closing a position at a level would give.
+public struct LevelOutcome: Equatable, Sendable {
+    /// Price move from the entry, positive in the position's favor (share of the entry price).
+    public var move: Double
+    /// Result in USD, when the position's size is known: on a Jupiter market, its opening
+    /// and closing fees included (not the hourly borrow fee, which depends on time).
+    public var pnl: Double?
+    /// The same as a share of the deposit (what Jupiter shows as the PnL %).
+    public var returnOnDeposit: Double?
+}
+
+public enum TradeLevels {
+    /// The entry the other levels of a chart refer to: the last open position drawn, else
+    /// the last closed one.
+    public static func entry(in drawings: [Drawing]) -> Drawing? {
+        drawings.last { $0.tradeLevel?.isOpen == true } ?? drawings.last { $0.tradeLevel?.isEntry == true }
+    }
+
+    /// Closing the position of `entry` at `price`. `market`: the Jupiter market whose fees
+    /// apply, nil to leave fees out.
+    public static func outcome(closingAt price: Double, entry: Drawing, market: PerpMarket?) -> LevelOutcome? {
+        guard let side = entry.tradeLevel?.side, let entryPrice = entry.points.first?.price, entryPrice > 0 else { return nil }
+        let move = (side == .long ? price - entryPrice : entryPrice - price) / entryPrice
+        guard let position = entry.position, position.isValid else {
+            return LevelOutcome(move: move, pnl: nil, returnOnDeposit: nil)
+        }
+        let result = market?.returnOnDeposit(move: move, leverage: position.leverage, hours: 0) ?? position.leverage * move
+        // Liquidated before losing more than the deposit.
+        let bounded = max(result, -1)
+        return LevelOutcome(move: move, pnl: bounded * position.collateral, returnOnDeposit: bounded)
+    }
+}

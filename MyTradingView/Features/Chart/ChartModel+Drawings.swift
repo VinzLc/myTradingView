@@ -85,11 +85,32 @@ extension ChartModel {
 
     // MARK: Creation
 
+    /// Arms a tool; `level` makes the horizontal line a trade level (entry, liquidation, TP).
+    func selectTool(_ kind: DrawingKind, level: TradeLevel? = nil) {
+        activeTool = kind
+        toolLevel = kind == .horizontalLine ? level : nil
+    }
+
     func beginDraft(at location: CGPoint, layout: ChartLayout) {
         guard let tool = activeTool else { return }
         let point = chartPoint(at: location, layout: layout)
-        draft = Drawing(kind: tool, points: Array(repeating: point, count: tool.pointCount))
+        draft = Drawing(kind: tool, points: Array(repeating: point, count: tool.pointCount), tradeLevel: toolLevel)
         isAwaitingSecondPoint = false
+    }
+
+    /// Makes a horizontal line a trade level, or a plain level again, in that role's color.
+    func setTradeLevel(_ level: TradeLevel?, of id: UUID) {
+        updateDrawing(id) { drawing in
+            drawing.tradeLevel = level
+            drawing.colorHex = level?.colorHex ?? DrawingKind.horizontalLine.defaultColorHex
+        }
+    }
+
+    /// Jupiter's market for the displayed crypto (its fees go into the gains of trade levels).
+    var perpMarket: PerpMarket? {
+        guard let instrument, instrument.assetClass == .crypto else { return nil }
+        let symbol = instrument.symbol.uppercased()
+        return symbol.hasSuffix("USDT") ? PerpMarket.jupiter(asset: String(symbol.dropLast(4))) : nil
     }
 
     func updateDraftEnd(to location: CGPoint, layout: ChartLayout) {

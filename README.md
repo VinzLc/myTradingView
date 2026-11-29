@@ -56,6 +56,7 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 - Création en glissant d'un point à l'autre, ou en touchant / cliquant deux points ; **aimant** optionnel qui accroche les points aux plus hauts, plus bas, ouvertures et clôtures
 - Sélection, déplacement, poignées pour remodeler, 7 couleurs, prolongement vers la droite, suppression
 - Sur iPhone, un dessin doit d'abord être sélectionné (toucher) pour être déplacé : faire défiler le graphique ne le bouge jamais par accident
+- **Niveaux de position** (menu des dessins › Niveau de position, ou le bouton de type d'un niveau sélectionné) : LONG / SHORT ouvert (vert), LONG / SHORT fermé (gris, tirets), liquidation (rouge), dernier take profit (or, tirets), take profit visé (or). Sur une position ouverte, « Taille » prend la mise et le levier (taille = mise × levier) ; la ligne affiche alors son PnL au cours actuel, et le TP visé le gain à son prix (« TP visé · +1.76 % → +16.36 $ (+41 %) »), recalculé pendant qu'on déplace les lignes. Frais d'ouverture et de fermeture Jupiter compris sur SOL, BTC, ETH et JUP (pas l'emprunt horaire) ; la liquidation affiche sa distance au cours. Le gain se rapporte à la dernière position ouverte dessinée sur le symbole
 - Sauvegardés par symbole
 
 **Alertes de prix**
@@ -149,7 +150,7 @@ Packages/TradingCore/       Package Swift sans UI, testable en ligne de commande
   Data/                     Fournisseurs Binance et Yahoo (REST + WebSocket), traitement des bougies,
                             TimeframePlan (unités personnalisées construites depuis les unités natives)
   Indicators/               Calculs d'analyse technique, moteur d'indicateurs, zones Trend
-  Drawings/                 Dessins ancrés en temps / prix, niveaux de Fibonacci
+  Drawings/                 Dessins ancrés en temps / prix, niveaux de Fibonacci, niveaux de position (gain au TP)
   Alerts/                   Alertes de prix et de zone Trend (détection des franchissements)
   Sync/                     Fichiers de synchro par appareil et règle de fusion (la plus récente gagne)
   Signals/                  Moteur de signaux sniper (zones Trend × liquidations), niveaux 1 à 5 ; marchés Jupiter et plans de trade
@@ -169,7 +170,7 @@ research/                   Scripts Python de recherche (sur le harnais de candl
 
 ## Tests
 
-Le cœur (`TradingCore`) a 131 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins, alertes de prix (dont un franchissement retrouvé dans les bougies après coup) et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, heure de fermeture des bougies (séances, week-ends, changement d'heure), moteur de signaux, plans Jupiter (liquidation selon les formules de Jupiter, trades rejoués, levier sûr, verdict), Trend v1.3 de candl (Heikin Ashi, lignes, bandes ; à l'identique du port Python de candl sur 2 494 jours) portefeuille tendance (volatilité, positions, replay) et wallet Solana (positions perps telles que perps-api les renvoie, soldes, prix, ordres de rééquilibrage), décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
+Le cœur (`TradingCore`) a 137 tests : indicateurs (dont Trend), unités personnalisées (83m sur 24 h, 116m ancré à 9:30, 15D stable), traitement des bougies, maths du graphique, dessins (dont les niveaux de position : couleurs, gain au TP frais Jupiter compris, position de référence, lecture des anciens dessins), alertes de prix (dont un franchissement retrouvé dans les bougies après coup) et de zone, heatmap de liquidations (niveaux par levier, balayage par le prix, échelle d'affichage), échelle manuelle des prix, fusion de la synchro, heure de fermeture des bougies (séances, week-ends, changement d'heure), moteur de signaux, plans Jupiter (liquidation selon les formules de Jupiter, trades rejoués, levier sûr, verdict), Trend v1.3 de candl (Heikin Ashi, lignes, bandes ; à l'identique du port Python de candl sur 2 494 jours) portefeuille tendance (volatilité, positions, replay) et wallet Solana (positions perps telles que perps-api les renvoie, soldes, prix, ordres de rééquilibrage), décodage des API, et des tests « live » qui interrogent les vraies API (dont 83m sur Binance, 184m / 3D sur Yahoo et l'open interest des futures SOL).
 
 ```sh
 cd Packages/TradingCore

@@ -8,9 +8,10 @@ struct DrawingHintBanner: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: tool.systemImage)
-                .foregroundStyle(Color.accentColor)
-            Text(model.isAwaitingSecondPoint ? "Place le second point" : tool.hint)
+            Image(systemName: model.toolLevel?.systemImage ?? tool.systemImage)
+                .foregroundStyle(model.toolLevel.map { Color(hex: $0.colorHex) } ?? Color.accentColor)
+            Text(model.isAwaitingSecondPoint ? "Place le second point"
+                 : model.toolLevel.map { "\($0.menuTitle) : \(tool.hint.lowercased())" } ?? tool.hint)
                 .lineLimit(2)
             Button("Annuler") { model.cancelDrawing() }
                 .fontWeight(.semibold)
@@ -23,7 +24,7 @@ struct DrawingHintBanner: View {
     }
 }
 
-/// Edit bar of the selected drawing: color, extension, alert, delete.
+/// Edit bar of the selected drawing: color, extension, trade level and position size, alert, delete.
 struct DrawingSelectionBar: View {
     let model: ChartModel
     let drawing: Drawing
@@ -31,25 +32,18 @@ struct DrawingSelectionBar: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(ChartModel.drawingPalette, id: \.self) { hex in
-                Button {
-                    model.updateDrawing(drawing.id) { $0.colorHex = hex }
-                } label: {
-                    Circle()
-                        .fill(Color(hex: hex))
-                        .frame(width: 18, height: 18)
-                        .overlay {
-                            if hex == drawing.colorHex {
-                                Circle().stroke(Color.primary, lineWidth: 2).padding(-3)
-                            }
-                        }
-                        .frame(width: 26, height: 30)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+            // A trade level's color tells its role.
+            if drawing.tradeLevel == nil {
+                palette
+                Divider().frame(height: 20)
             }
 
-            Divider().frame(height: 20)
+            if drawing.kind == .horizontalLine {
+                TradeLevelMenu(model: model, drawing: drawing)
+                if drawing.tradeLevel?.isEntry == true {
+                    PositionSizeButton(model: model, drawing: drawing)
+                }
+            }
 
             if drawing.kind != .horizontalLine {
                 Button {
@@ -91,5 +85,201 @@ struct DrawingSelectionBar: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .floatingBackground(in: Capsule())
+    }
+
+    private var palette: some View {
+        ForEach(ChartModel.drawingPalette, id: \.self) { hex in
+            Button {
+                model.updateDrawing(drawing.id) { $0.colorHex = hex }
+            } label: {
+                Circle()
+                    .fill(Color(hex: hex))
+                    .frame(width: 18, height: 18)
+                    .overlay {
+                        if hex == drawing.colorHex {
+                            Circle().stroke(Color.primary, lineWidth: 2).padding(-3)
+                        }
+                    }
+                    .frame(width: 26, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+/// One button per trade level: the positions, then the liquidation and take profits.
+struct TradeLevelButtons: View {
+    let action: (TradeLevel) -> Void
+
+    var body: some View {
+        ForEach([TradeLevel.openLong, .openShort, .closedLong, .closedShort]) { button($0) }
+        Divider()
+        ForEach([TradeLevel.liquidation, .lastTakeProfit, .goalTakeProfit]) { button($0) }
+    }
+
+    private func button(_ level: TradeLevel) -> some View {
+        Button { action(level) } label: { Label(level.menuTitle, systemImage: level.systemImage) }
+    }
+}
+
+/// Role of a horizontal line: plain level, or a level of a trade.
+private struct TradeLevelMenu: View {
+    let model: ChartModel
+    let drawing: Drawing
+
+    var body: some View {
+        Menu {
+            Button { model.setTradeLevel(nil, of: drawing.id) } label: { Label("Niveau simple", systemImage: "minus") }
+            Divider()
+            TradeLevelButtons { model.setTradeLevel($0, of: drawing.id) }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: drawing.tradeLevel?.systemImage ?? "tag")
+                if let level = drawing.tradeLevel {
+                    Text(level.title).font(.footnote.weight(.semibold))
+                }
+            }
+            .foregroundStyle(drawing.tradeLevel.map { Color(hex: $0.colorHex) } ?? Color.primary)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 32, minHeight: 30)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Type de niveau : position, liquidation, take profit")
+    }
+}
+
+/// Deposit × leverage of the position an entry level marks.
+private struct PositionSizeButton: View {
+    let model: ChartModel
+    let drawing: Drawing
+    @State private var isEditing = false
+
+    var body: some View {
+        Button {
+            isEditing = true
+        } label: {
+            Group {
+                if let position = drawing.position, position.isValid {
+                    Text("\(PositionSizeEditor.amount(position.collateral)) $ \(PlanText.leverage(position.leverage))")
+                        .font(.footnote.weight(.semibold).monospacedDigit())
+                } else {
+                    Label("Taille", systemImage: "dollarsign.circle").font(.footnote.weight(.semibold))
+                }
+            }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Mise et levier de la position")
+        .popover(isPresented: $isEditing) {
+            PositionSizeEditor(model: model, drawingID: drawing.id, initial: drawing.position)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+/// Deposit and leverage fields; the size and every gain on the chart follow as they are typed.
+struct PositionSizeEditor: View {
+    let model: ChartModel
+    let drawingID: UUID
+    @State private var collateral: String
+    @State private var leverage: String
+
+    init(model: ChartModel, drawingID: UUID, initial: PositionSize?) {
+        self.model = model
+        self.drawingID = drawingID
+        _collateral = State(initialValue: initial.map { Self.amount($0.collateral) } ?? "")
+        _leverage = State(initialValue: initial.map { Self.amount($0.leverage) } ?? "")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Position").font(.headline)
+            field("Mise", text: $collateral, prompt: "100", unit: "$")
+            field("Levier", text: $leverage, prompt: "10", unit: "x")
+            if let position {
+                Text("Taille : \(PlanText.dollars(position.size))")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+            }
+            Text("Le TP visé affiche le gain à son prix, frais d'ouverture et de fermeture Jupiter compris (pas l'emprunt horaire).")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(width: 270)
+        .onChange(of: collateral) { apply() }
+        .onChange(of: leverage) { apply() }
+    }
+
+    private func field(_ title: String, text: Binding<String>, prompt: String, unit: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            TextField(prompt, text: text)
+                .multilineTextAlignment(.trailing)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 100)
+                #if os(iOS)
+                .keyboardType(.decimalPad)
+                #endif
+            Text(unit).foregroundStyle(.secondary).frame(width: 14, alignment: .leading)
+        }
+    }
+
+    private var position: PositionSize? {
+        guard let collateral = Self.number(collateral), let leverage = Self.number(leverage) else { return nil }
+        let size = PositionSize(collateral: collateral, leverage: leverage)
+        return size.isValid ? size : nil
+    }
+
+    /// Both fields valid: the new size; both empty: no size; otherwise still typing.
+    private func apply() {
+        if let position {
+            model.updateDrawing(drawingID) { $0.position = position }
+        } else if collateral.isEmpty, leverage.isEmpty {
+            model.updateDrawing(drawingID) { $0.position = nil }
+        }
+    }
+
+    /// "100", "2.5", "x10" or "1 000,50" as typed.
+    static func number(_ text: String) -> Double? {
+        let cleaned = text.lowercased()
+            .replacingOccurrences(of: "x", with: "")
+            .replacingOccurrences(of: ",", with: ".")
+            .filter { !$0.isWhitespace }
+        return Double(cleaned)
+    }
+
+    /// "100", "2.5", "1000".
+    static func amount(_ value: Double) -> String {
+        value.rounded() == value ? String(Int(value)) : String(format: "%g", value)
+    }
+}
+
+extension TradeLevel {
+    var menuTitle: String {
+        switch self {
+        case .lastTakeProfit: "Dernier take profit"
+        case .goalTakeProfit: "Take profit visé"
+        default: title
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .openLong: "arrow.up.forward.circle"
+        case .openShort: "arrow.down.forward.circle"
+        case .closedLong, .closedShort: "checkmark.circle"
+        case .liquidation: "xmark.octagon"
+        case .lastTakeProfit: "flag.checkered"
+        case .goalTakeProfit: "target"
+        }
     }
 }

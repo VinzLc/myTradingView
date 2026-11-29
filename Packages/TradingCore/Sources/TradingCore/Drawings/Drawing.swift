@@ -49,13 +49,22 @@ public struct Drawing: Identifiable, Codable, Hashable, Sendable {
     public var colorHex: String
     /// Trend line: extends past the rightmost point. Fibonacci: levels extend to the right edge.
     public var extendRight: Bool
+    /// What a horizontal level marks in a trade (entry, liquidation, take profit); nil for a
+    /// plain level. Optional, so that a version of the app without it still reads the drawings
+    /// (as plain levels in their color) instead of losing them all.
+    public var tradeLevel: TradeLevel?
+    /// Deposit and leverage of the position, on an entry level.
+    public var position: PositionSize?
 
-    public init(kind: DrawingKind, points: [ChartPoint], colorHex: String? = nil, extendRight: Bool = false) {
+    public init(kind: DrawingKind, points: [ChartPoint], colorHex: String? = nil, extendRight: Bool = false,
+                tradeLevel: TradeLevel? = nil, position: PositionSize? = nil) {
         self.id = UUID()
         self.kind = kind
         self.points = points
-        self.colorHex = colorHex ?? kind.defaultColorHex
+        self.colorHex = colorHex ?? tradeLevel?.colorHex ?? kind.defaultColorHex
         self.extendRight = extendRight
+        self.tradeLevel = tradeLevel
+        self.position = position
     }
 
     /// Same shape moved by a number of bars and a price offset.

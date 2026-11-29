@@ -588,6 +588,16 @@ enum PlanText {
         return sign + String(format: magnitude >= 10 ? "%.0f %%" : "%.1f %%", magnitude)
     }
 
+    /// "12.40 $", "1 000 $": cents under 100 $, a point for decimals like every number on the chart.
+    static func dollars(_ value: Double) -> String {
+        let text = String(format: abs(value) < 100 ? "%.2f" : "%.0f", abs(value))
+        let digits = text.prefix { $0 != "." }
+        let grouped = digits.reversed().enumerated()
+            .map { index, digit in index > 0 && index % 3 == 0 ? "\(digit) " : "\(digit)" }
+            .reversed().joined()
+        return (value < 0 ? "−" : "") + grouped + text.dropFirst(digits.count) + " $"
+    }
+
     /// Move to a price, as a share of the entry: "+0.27 %".
     static func move(_ fraction: Double) -> String {
         PriceFormat.percent(fraction * 100)

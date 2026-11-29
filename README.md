@@ -191,6 +191,6 @@ LIVE_TESTS=1 swift test       # + appels réels Binance / Yahoo
 2. Autres outils de dessin : rectangles, canaux parallèles, textes, mesure
 3. Alertes sur d'autres indicateurs (RSI > 70, croisement du ruban Trend…) ; alertes en temps réel même appareils endormis (il faut un serveur qui pousse les notifications)
 4. Plusieurs graphiques côte à côte (Mac, iPhone Duo déplié)
-5. Échelle logarithmique ou en %, déplacement vertical, comparaison de symboles
+5. Échelle logarithmique ou en %, comparaison de symboles
 6. Widgets et Live Activities
 7. Source de données pro avec clé API stockée dans le trousseau

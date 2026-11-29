@@ -27,7 +27,7 @@ final class CloudSync {
         var detail: String {
             switch self {
             case .off: ""
-            case .active: "Watchlist, indicateurs, dessins et alertes sont partagés entre tes appareils."
+            case .active: "Watchlist, indicateurs, dessins, alertes et wallet sont partagés entre tes appareils."
             case .noAccount: "Connecte-toi à iCloud dans les Réglages du système pour partager tes données."
             case .unavailable: "Nécessite le programme Apple Developer payant : Signing & Capabilities → + Capability → iCloud → Key-value storage (voir README)."
             }

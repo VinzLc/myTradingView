@@ -118,6 +118,7 @@ final class AppModel {
             (DrawingStore.storageKey, { [weak self] in self?.chart.reloadDrawings() }),
             (AlertCenter.storageKey, { [weak self] in self?.alerts.reload() }),
             (AlertCenter.trendStorageKey, { [weak self] in self?.alerts.reloadTrendAlerts() }),
+            (WalletStore.storageKey, { [weak self] in self?.wallet.reload() }),
         ]
         for (key, reload) in synced {
             cloud.register(key, reload: reload)

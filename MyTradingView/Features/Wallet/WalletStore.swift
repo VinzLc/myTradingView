@@ -3,14 +3,22 @@ import Observation
 import TradingCore
 
 /// The user's Solana wallet, read without any key: balances, prices and open Jupiter perps,
-/// refreshed every 30 s while the app is active. The address stays on this device.
+/// refreshed every 30 s while the app is active. The address travels to the user's other devices
+/// through the sync folder (never in the repository), so their charts show the same positions.
 @MainActor
 @Observable
 final class WalletStore {
+    /// Synced key of the address.
+    static let storageKey = "wallet.v1"
+
+    private struct Saved: Codable, Equatable {
+        var address: String
+    }
+
     var address: String {
         didSet {
             guard address != oldValue else { return }
-            UserDefaults.standard.set(address, forKey: Keys.address)
+            Persistence.save(Saved(address: address), forKey: Self.storageKey)
             snapshot = nil
             problem = nil
             warned = []
@@ -41,14 +49,16 @@ final class WalletStore {
     static let liquidationWarning = 0.03
 
     private enum Keys {
-        static let address = "wallet.address"
+        /// Where versions before the sync kept the address, on the device only.
+        static let legacyAddress = "wallet.address"
         static let showsOnChart = "wallet.showsOnChart"
     }
 
     init(notifier: AlertNotifier) {
         self.notifier = notifier
         let defaults = UserDefaults.standard
-        address = defaults.string(forKey: Keys.address) ?? ""
+        address = Persistence.load(Saved.self, forKey: Self.storageKey)?.address
+            ?? defaults.string(forKey: Keys.legacyAddress) ?? ""
         showsOnChart = defaults.object(forKey: Keys.showsOnChart) as? Bool ?? true
         // A previous version kept the open positions here to notice a close: the trade history does it now.
         defaults.removeObject(forKey: "wallet.knownPositions")
@@ -80,7 +90,20 @@ final class WalletStore {
     }
 
     func start() {
+        // The address of a version without sync joins the synced key now that the sync watches the
+        // saves: stamped as a change of this device, it reaches the others.
+        let defaults = UserDefaults.standard
+        if defaults.data(forKey: Self.storageKey) == nil, defaults.string(forKey: Keys.legacyAddress) != nil {
+            Persistence.save(Saved(address: address), forKey: Self.storageKey)
+            defaults.removeObject(forKey: Keys.legacyAddress)
+        }
         restart()
+    }
+
+    /// Re-reads the address after another device changed it.
+    func reload() {
+        guard let saved = Persistence.load(Saved.self, forKey: Self.storageKey), saved.address != address else { return }
+        address = saved.address
     }
 
     func setActive(_ active: Bool) {

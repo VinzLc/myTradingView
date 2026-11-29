@@ -129,7 +129,7 @@ private struct FolderSyncSection: View {
         } header: {
             Text("Synchronisation Mac ↔ iPhone")
         } footer: {
-            Text("Choisis le même dossier iCloud Drive sur le Mac et sur l'iPhone (par exemple iCloud Drive › MyTradingView). La watchlist, les indicateurs, les unités de temps, les dessins et les alertes y sont partagés, sans compte développeur payant. Synchro à l'ouverture de l'app puis toutes les 15 s.")
+            Text("Choisis le même dossier iCloud Drive sur le Mac et sur l'iPhone (par exemple iCloud Drive › MyTradingView). La watchlist, les indicateurs, les unités de temps, les dessins, les alertes et l'adresse du wallet y sont partagés, sans compte développeur payant. Synchro à l'ouverture de l'app puis toutes les 15 s.")
         }
         .fileImporter(isPresented: $isPickingFolder, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }

@@ -93,8 +93,10 @@ final class WalletStore {
         // The address of a version without sync joins the synced key now that the sync watches the
         // saves: stamped as a change of this device, it reaches the others.
         let defaults = UserDefaults.standard
-        if defaults.data(forKey: Self.storageKey) == nil, defaults.string(forKey: Keys.legacyAddress) != nil {
-            Persistence.save(Saved(address: address), forKey: Self.storageKey)
+        if defaults.string(forKey: Keys.legacyAddress) != nil {
+            if defaults.data(forKey: Self.storageKey) == nil {
+                Persistence.save(Saved(address: address), forKey: Self.storageKey)
+            }
             defaults.removeObject(forKey: Keys.legacyAddress)
         }
         restart()
@@ -115,7 +117,11 @@ final class WalletStore {
     func refresh() async {
         guard isValid else { return }
         do {
-            let fresh = try await client.snapshot(address: address)
+            var fresh = try await client.snapshot(address: address)
+            if fresh.orderBookUnavailable, let snapshot {
+                // GUM did not answer this time: keep the order-book positions last seen.
+                fresh.positions += snapshot.positions.filter { $0.venue == .orderBook }
+            }
             let changed = Self.signature(fresh.positions) != snapshot.map { Self.signature($0.positions) }
             snapshot = fresh
             problem = nil

@@ -51,6 +51,30 @@ struct WalletTests {
         #expect(p.triggers == [.init(kind: .takeProfit, price: 68.5, share: 0.5), .init(kind: .stopLoss, price: 73, share: 1)])
     }
 
+    @Test func orderBookPositionAsGumReturnsIt() throws {
+        // GUM's /perps/accounts/{address} for a beta market (shape of November 2026, invented
+        // numbers): `size` counts tokens, a reduce-only sell above the entry of a long is its take
+        // profit, the conditional (stop) orders are only counted.
+        let json = """
+        {"account":"Acc1","address":"Acc1","exists":true,"subaccounts":[
+          {"pubkey":"Sub0","subaccountId":255,"isolated":false,"positions":[],"openOrders":[],"conditionalOrdersCount":0},
+          {"pubkey":"Sub1","subaccountId":255,"isolated":true,"market":"JUP","conditionalOrdersCount":1,
+           "positions":[{"avgEntryPrice":"0.25","fundingAccrued":"0","isolated":true,"liquidationPrice":"0.21",
+             "margin":"50","markPrice":"0.26","selectedLeverage":5,"side":"long","size":"1000","symbol":"JUP",
+             "unrealizedPnl":"10","unrealizedPnlPercent":"20"}],
+           "openOrders":[
+             {"orderId":"1","symbol":"JUP","side":"sell","reduceOnly":true,"price":"0.30","initialSize":"500","remainingSize":"500","status":"open","isolated":true},
+             {"orderId":"2","symbol":"JUP","side":"buy","reduceOnly":false,"price":"0.20","initialSize":"100","remainingSize":"100","status":"open","isolated":true}]}]}
+        """
+        let p = try #require(try SolanaWalletClient.parseOrderBookPositions(Data(json.utf8)).first)
+        #expect(p.market == "JUP" && p.side == .long && p.venue == .orderBook && p.id == "gum-Sub1-JUP")
+        #expect(p.sizeUsd == 250 && p.collateralUsd == 50 && p.leverage == 5 && p.entryPrice == 0.25)
+        #expect(p.liquidationPrice == 0.21 && p.markPrice == 0.26 && p.pnlUsd == 10)
+        #expect(p.triggers == [.init(kind: .takeProfit, price: 0.30, share: 0.5)] && p.triggerOrders == 2)
+        #expect(p.isTraded(on: Instrument(symbol: "JUPUSDT", name: "JUP", source: .binance, assetClass: .crypto)))
+        #expect(try SolanaWalletClient.parseOrderBookPositions(Data(#"{"exists":false,"subaccounts":[]}"#.utf8)).isEmpty)
+    }
+
     @Test func balancesAndPrices() throws {
         let accounts = """
         {"result":{"value":[

@@ -41,7 +41,8 @@ public enum WalletAsset: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// An open Jupiter Perps position, as `perps-api.jup.ag/v1/positions` reports it.
+/// An open Jupiter Perps position, as `perps-api.jup.ag/v1/positions` reports it (SOL, ETH, BTC),
+/// or GUM's Trading API for the beta markets on the order book (JUP…).
 public struct JupiterPerpPosition: Hashable, Sendable, Identifiable, Codable {
     /// A take profit or stop loss standing on the position.
     public struct Trigger: Hashable, Sendable, Codable {
@@ -61,9 +62,10 @@ public struct JupiterPerpPosition: Hashable, Sendable, Identifiable, Codable {
         }
     }
 
-    /// The position account (Jupiter reuses it for the next position on the same market and side).
+    /// The position account (Jupiter reuses it for the next position on the same market and side);
+    /// on the order book, the sub-account and the market.
     public var id: String
-    /// "SOL", "ETH" or "BTC".
+    /// "SOL", "ETH", "BTC", or a beta market ("JUP").
     public var market: String
     public var side: TradeSignal.Side
     public var sizeUsd: Double
@@ -79,6 +81,8 @@ public struct JupiterPerpPosition: Hashable, Sendable, Identifiable, Codable {
     /// Those of them with a trigger price.
     public var triggers: [Trigger] = []
     public var openedAt: Date?
+    /// JLP pool (perps-api) or GUM's order book (beta markets).
+    public var venue: PerpMarket.Kind = .pool
 
     /// How far the mark price can still go against the position, as a share of it.
     public var liquidationDistance: Double {
@@ -92,13 +96,16 @@ public struct WalletSnapshot: Sendable {
     public var balances: [WalletAsset: Double]
     public var prices: [WalletAsset: Double]
     public var positions: [JupiterPerpPosition]
+    /// The order book could not be read this time: its positions are unknown, not gone.
+    public var orderBookUnavailable: Bool
     public var date: Date
 
     public init(balances: [WalletAsset: Double], prices: [WalletAsset: Double], positions: [JupiterPerpPosition],
-                date: Date = Date()) {
+                orderBookUnavailable: Bool = false, date: Date = Date()) {
         self.balances = balances
         self.prices = prices
         self.positions = positions
+        self.orderBookUnavailable = orderBookUnavailable
         self.date = date
     }
 
@@ -111,7 +118,8 @@ public struct WalletSnapshot: Sendable {
 
 /// Reads a Solana wallet without any key: balances through a public RPC, prices through
 /// Jupiter's price API, perps through `perps-api.jup.ag` (undocumented; its shape documented
-/// from live observation by candl's jupiter-perps-service). Nothing here can sign.
+/// from live observation by candl's jupiter-perps-service) and, for the beta markets that trade
+/// on GUM's order book, GUM's public Trading API. Nothing here can sign.
 public struct SolanaWalletClient: Sendable {
     public static let mainnetRPC = URL(string: "https://api.mainnet-beta.solana.com")!
     private static let tokenPrograms = ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
@@ -133,9 +141,20 @@ public struct SolanaWalletClient: Sendable {
 
     public func snapshot(address: String) async throws -> WalletSnapshot {
         async let positions = positions(address: address)
+        async let orderBook = try? orderBookPositions(address: address)
         async let balances = balances(address: address)
         async let prices = prices(of: WalletAsset.allCases.filter { !$0.isStablecoin })
-        return try await WalletSnapshot(balances: balances, prices: prices, positions: positions)
+        let book = await orderBook
+        return try await WalletSnapshot(balances: balances, prices: prices, positions: positions + (book ?? []),
+                                        orderBookUnavailable: book == nil)
+    }
+
+    /// Positions on Jupiter's beta markets (JUP…): they trade on GUM's order book, which perps-api
+    /// does not cover. GUM's Trading API (`api.gum.ag/app/v1`, documented, no key) reads them by
+    /// the same wallet address.
+    public func orderBookPositions(address: String) async throws -> [JupiterPerpPosition] {
+        let url = URL(string: "https://api.gum.ag/app/v1/perps/accounts")!.appendingPathComponent(address)
+        return try Self.parseOrderBookPositions(try await get(url))
     }
 
     public func positions(address: String) async throws -> [JupiterPerpPosition] {
@@ -244,6 +263,57 @@ public struct SolanaWalletClient: Sendable {
                 liquidationPrice: number(row, "liquidationPrice"), pnlUsd: number(row, "pnlAfterFeesUsd"),
                 triggerOrders: (row["tpslRequests"] as? [Any])?.count ?? 0, triggers: triggers,
                 openedAt: created.map { Date(timeIntervalSince1970: $0) })
+        }
+    }
+
+    /// GUM's `/perps/accounts/{address}`: sub-accounts with their positions and resting orders.
+    /// Numbers come as strings; a position's `size` counts the market's tokens (1 474.8 JUP), so
+    /// its dollar size is taken at the entry price, as on the pool. A reduce-only limit order on
+    /// the other side closes the position at its price: a take profit above the entry of a
+    /// long, a stop below. Conditional (stop) orders are only counted: the API gives no price.
+    static func parseOrderBookPositions(_ data: Data) throws -> [JupiterPerpPosition] {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw MarketDataError.decoding("GUM perps: not an object")
+        }
+        func number(_ row: [String: Any], _ key: String) -> Double {
+            if let text = row[key] as? String { return Double(text) ?? 0 }
+            return (row[key] as? NSNumber)?.doubleValue ?? 0
+        }
+        let subaccounts = root["subaccounts"] as? [[String: Any]] ?? []
+        return subaccounts.flatMap { subaccount -> [JupiterPerpPosition] in
+            let rows = subaccount["positions"] as? [[String: Any]] ?? []
+            let orders = subaccount["openOrders"] as? [[String: Any]] ?? []
+            let conditional = (subaccount["conditionalOrdersCount"] as? NSNumber)?.intValue ?? 0
+            let account = subaccount["pubkey"] as? String ?? String(describing: subaccount["subaccountId"] ?? "")
+            return rows.compactMap { row in
+                guard let symbol = (row["symbol"] as? String)?.uppercased(), !symbol.isEmpty,
+                      let sideText = (row["side"] as? String)?.lowercased(),
+                      sideText == "long" || sideText == "short" else { return nil }
+                let side: TradeSignal.Side = sideText == "long" ? .long : .short
+                let tokens = abs(number(row, "size"))
+                let entry = number(row, "avgEntryPrice")
+                let margin = number(row, "margin")
+                guard tokens > 0, entry > 0 else { return nil }
+                let sizeUsd = tokens * entry
+                let closing = side == .long ? "sell" : "buy"
+                let triggers: [JupiterPerpPosition.Trigger] = orders.compactMap { order in
+                    guard order["reduceOnly"] as? Bool == true, (order["symbol"] as? String)?.uppercased() == symbol,
+                          (order["side"] as? String)?.lowercased() == closing else { return nil }
+                    let price = number(order, "price")
+                    let remaining = number(order, "remainingSize")
+                    guard price > 0 else { return nil }
+                    let favorable = side == .long ? price > entry : price < entry
+                    return JupiterPerpPosition.Trigger(kind: favorable ? .takeProfit : .stopLoss, price: price,
+                                                       share: remaining > 0 ? min(1, remaining / tokens) : 1)
+                }
+                let leverage = (row["selectedLeverage"] as? NSNumber)?.doubleValue ?? (margin > 0 ? sizeUsd / margin : 0)
+                return JupiterPerpPosition(
+                    id: "gum-\(account)-\(symbol)", market: symbol, side: side, sizeUsd: sizeUsd, collateralUsd: margin,
+                    leverage: leverage, entryPrice: entry, markPrice: number(row, "markPrice"),
+                    liquidationPrice: number(row, "liquidationPrice"), pnlUsd: number(row, "unrealizedPnl"),
+                    triggerOrders: triggers.count + (rows.count == 1 ? conditional : 0), triggers: triggers,
+                    openedAt: nil, venue: .orderBook)
+            }
         }
     }
 

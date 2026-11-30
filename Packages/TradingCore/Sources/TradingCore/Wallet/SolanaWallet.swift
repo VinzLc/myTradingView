@@ -271,6 +271,8 @@ public struct SolanaWalletClient: Sendable {
     /// its dollar size is taken at the entry price, as on the pool. A reduce-only limit order on
     /// the other side closes the position at its price: a take profit above the entry of a
     /// long, a stop below. Conditional (stop) orders are only counted: the API gives no price.
+    /// `unrealizedPnl` is the price move alone: the taker fee of closing comes off, so that the
+    /// PnL counts fees as perps-api's does.
     static func parseOrderBookPositions(_ data: Data) throws -> [JupiterPerpPosition] {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw MarketDataError.decoding("GUM perps: not an object")
@@ -307,10 +309,12 @@ public struct SolanaWalletClient: Sendable {
                                                        share: remaining > 0 ? min(1, remaining / tokens) : 1)
                 }
                 let leverage = (row["selectedLeverage"] as? NSNumber)?.doubleValue ?? (margin > 0 ? sizeUsd / margin : 0)
+                let mark = number(row, "markPrice")
+                let closeFee = (PerpMarket.jupiter(asset: symbol)?.closeFee ?? 0.00035) * tokens * (mark > 0 ? mark : entry)
                 return JupiterPerpPosition(
                     id: "gum-\(account)-\(symbol)", market: symbol, side: side, sizeUsd: sizeUsd, collateralUsd: margin,
-                    leverage: leverage, entryPrice: entry, markPrice: number(row, "markPrice"),
-                    liquidationPrice: number(row, "liquidationPrice"), pnlUsd: number(row, "unrealizedPnl"),
+                    leverage: leverage, entryPrice: entry, markPrice: mark,
+                    liquidationPrice: number(row, "liquidationPrice"), pnlUsd: number(row, "unrealizedPnl") - closeFee,
                     triggerOrders: triggers.count + (rows.count == 1 ? conditional : 0), triggers: triggers,
                     openedAt: nil, venue: .orderBook)
             }

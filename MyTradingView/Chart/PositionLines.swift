@@ -26,19 +26,20 @@ enum PositionLines {
         live.flatMap { open($0, market: market, lastPrice: lastPrice) } + (lastClosed.map(closed) ?? [])
     }
 
-    /// Entry with Jupiter's PnL (fees included), liquidation, and the take profits and stop
-    /// losses standing on the position.
+    /// Entry with its PnL at the chart's price (Jupiter's, fees included, moved with the price
+    /// since its reading), liquidation, and the take profits and stop losses standing on it.
     private static func open(_ position: JupiterPerpPosition, market: PerpMarket?, lastPrice: Double?) -> [PositionLine] {
         let green = TradeLevel.openLong.colorHex
         let red = TradeLevel.liquidation.colorHex
         let gold = TradeLevel.goalTakeProfit.colorHex
         let key = "open-\(position.id)-\(Int(position.openedAt?.timeIntervalSince1970 ?? 0))"
-        // Short enough for an iPhone: leverage and size (the deposit follows), Jupiter's PnL.
+        // Short enough for an iPhone: leverage and size (the deposit follows), PnL at the price.
         let title = (position.side == .long ? "▲ LONG" : "▼ SHORT") + " Jupiter"
         var entry = title
         if let size = position.size {
+            let pnl = lastPrice.map(position.pnl(at:)) ?? position.pnlUsd
             entry += " \(PlanText.leverage(size.leverage.rounded())) · \(PlanText.dollars(size.size))"
-            entry += " · PnL \(PlanText.signedDollars(position.pnlUsd)) (\(PlanText.share(position.pnlUsd / size.collateral)))"
+            entry += " · PnL \(PlanText.signedDollars(pnl)) (\(PlanText.share(pnl / size.collateral)))"
         }
         var lines = [PositionLine(key: "\(key)-entry", price: position.entryPrice, colorHex: green, dashed: false,
                                   title: title, label: entry)]

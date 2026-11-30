@@ -333,6 +333,7 @@ final class ChartModel {
         }
         let last = rawCandles.last
         let overlays = indicators.filter { $0.kind.isOverlay && $0.isVisible }.compactMap(rendered)
+        let livePositions = instrument.map(livePositionSource) ?? []
         return ChartRenderInput(
             candles: candles,
             weights: weights,
@@ -354,8 +355,11 @@ final class ChartModel {
             geometry: makeGeometry(layout: layout, overlays: overlays),
             drawings: drawings,
             perpMarket: perpMarket,
-            livePositions: instrument.map(livePositionSource) ?? [],
+            livePositions: livePositions,
             positionLines: positionLines,
+            openResult: last.flatMap {
+                TradeLevels.openResult(at: $0.close, live: livePositions, drawings: drawings, market: perpMarket)
+            },
             selectedPositionLine: selectedPositionLine,
             draft: draft,
             selectedDrawingID: selectedDrawingID,

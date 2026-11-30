@@ -75,7 +75,34 @@ public struct LevelOutcome: Equatable, Sendable {
     public var returnOnDeposit: Double?
 }
 
+/// Profit or loss of the open positions at a price, and as a share of their deposits.
+public struct OpenResult: Equatable, Sendable {
+    public var pnl: Double
+    public var returnOnDeposit: Double
+
+    public init(pnl: Double, returnOnDeposit: Double) {
+        self.pnl = pnl
+        self.returnOnDeposit = returnOnDeposit
+    }
+}
+
 public enum TradeLevels {
+    /// The open positions closed at `price`: the real ones when there are, summed; else the
+    /// last open position drawn with a size. Nil without any.
+    public static func openResult(at price: Double, live: [JupiterPerpPosition], drawings: [Drawing],
+                                  market: PerpMarket?) -> OpenResult? {
+        let sized = live.filter { $0.collateralUsd > 0 }
+        if !sized.isEmpty {
+            let pnl = sized.reduce(0) { $0 + $1.pnl(at: price) }
+            let deposits = sized.reduce(0) { $0 + $1.collateralUsd }
+            return OpenResult(pnl: pnl, returnOnDeposit: pnl / deposits)
+        }
+        guard let entry = drawings.last(where: { $0.tradeLevel?.isOpen == true && $0.position?.isValid == true }),
+              let outcome = outcome(closingAt: price, entry: entry, market: market),
+              let pnl = outcome.pnl, let result = outcome.returnOnDeposit else { return nil }
+        return OpenResult(pnl: pnl, returnOnDeposit: result)
+    }
+
     /// The entry the other levels of a chart refer to: the last open position drawn, else
     /// the last closed one.
     public static func entry(in drawings: [Drawing]) -> Drawing? {
@@ -104,6 +131,16 @@ extension JupiterPerpPosition {
                             tradeLevel: side == .long ? .openLong : .openShort, position: size)
         level.id = UUID(stableFrom: "jupiter-entry-\(id)-\(openedAt?.timeIntervalSince1970 ?? 0)")
         return level
+    }
+
+    /// Profit or loss if closed at `price`: Jupiter's own figure at its price (fees, borrow or
+    /// funding included) moved by the price change since its reading, over the position's
+    /// `sizeUsd / entryPrice` tokens. Never a loss beyond the deposit.
+    public func pnl(at price: Double) -> Double {
+        guard markPrice > 0, entryPrice > 0, price > 0 else { return pnlUsd }
+        let change = (price - markPrice) * sizeUsd / entryPrice
+        let pnl = pnlUsd + (side == .long ? change : -change)
+        return collateralUsd > 0 ? max(pnl, -collateralUsd) : pnl
     }
 
     /// Deposit and leverage, the leverage taken as size over deposit so that the size is exact.

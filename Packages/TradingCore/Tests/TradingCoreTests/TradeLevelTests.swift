@@ -65,6 +65,28 @@ struct TradeLevelTests {
         #expect(position.isTraded(on: sol) && !position.isTraded(on: btc))
     }
 
+    @Test func pnlAtTheCurrentPrice() {
+        // Jupiter's PnL at its price (fees included), then 1 000 $ / 71.2 ≈ 14.04 SOL per dollar moved.
+        let long = JupiterPerpPosition(id: "Pos1", market: "SOL", side: .long, sizeUsd: 1_000, collateralUsd: 40,
+                                       leverage: 25, entryPrice: 71.2, markPrice: 72, liquidationPrice: 68.6,
+                                       pnlUsd: 9.8, triggerOrders: 0)
+        #expect(long.pnl(at: 72) == 9.8)
+        #expect(abs(long.pnl(at: 73) - (9.8 + 1_000 / 71.2)) < 1e-9)
+        #expect(long.pnl(at: 60) == -40) // liquidated well before: the deposit at most
+        var short = long
+        short.side = .short
+        #expect(abs(short.pnl(at: 71) - (9.8 + 1_000 / 71.2)) < 1e-9)
+        // Summed over the real positions, as a share of their deposits.
+        let both = TradeLevels.openResult(at: 73, live: [long, short], drawings: [], market: nil)
+        #expect(both.map { abs($0.pnl - (9.8 + 1_000 / 71.2 + 9.8 - 1_000 / 71.2)) < 1e-9 } == true)
+        #expect(both.map { abs($0.returnOnDeposit - 19.6 / 80) < 1e-9 } == true)
+        // Without a real position, the open position drawn with a size; nothing without either.
+        let drawn = level(.openLong, at: 100, size: PositionSize(collateral: 100, leverage: 10))
+        let mine = TradeLevels.openResult(at: 110, live: [], drawings: [drawn], market: nil)
+        #expect(mine == OpenResult(pnl: 100, returnOnDeposit: 1))
+        #expect(TradeLevels.openResult(at: 110, live: [], drawings: [level(.openLong, at: 100)], market: nil) == nil)
+    }
+
     @Test func drawingsSavedBeforeTradeLevelsStillDecode() throws {
         let json = ##"[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","kind":"horizontalLine","points":[{"time":0,"price":70}],"colorHex":"#FF9800","extendRight":false}]"##
         let drawings = try JSONDecoder().decode([Drawing].self, from: Data(json.utf8))

@@ -69,7 +69,8 @@ struct WalletTests {
         let p = try #require(try SolanaWalletClient.parseOrderBookPositions(Data(json.utf8)).first)
         #expect(p.market == "JUP" && p.side == .long && p.venue == .orderBook && p.id == "gum-Sub1-JUP")
         #expect(p.sizeUsd == 250 && p.collateralUsd == 50 && p.leverage == 5 && p.entryPrice == 0.25)
-        #expect(p.liquidationPrice == 0.21 && p.markPrice == 0.26 && p.pnlUsd == 10)
+        // GUM's PnL is the price move alone: the taker fee of closing (0.035 %) comes off.
+        #expect(p.liquidationPrice == 0.21 && p.markPrice == 0.26 && abs(p.pnlUsd - (10 - 0.00035 * 1_000 * 0.26)) < 1e-9)
         #expect(p.triggers == [.init(kind: .takeProfit, price: 0.30, share: 0.5)] && p.triggerOrders == 2)
         #expect(p.isTraded(on: Instrument(symbol: "JUPUSDT", name: "JUP", source: .binance, assetClass: .crypto)))
         #expect(try SolanaWalletClient.parseOrderBookPositions(Data(#"{"exists":false,"subaccounts":[]}"#.utf8)).isEmpty)

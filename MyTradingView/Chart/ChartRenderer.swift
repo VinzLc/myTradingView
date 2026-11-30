@@ -31,6 +31,8 @@ struct ChartRenderInput {
     var livePositions: [JupiterPerpPosition] = []
     /// Their lines and those of the last one closed (see PositionLines).
     var positionLines: [PositionLine] = []
+    /// PnL of the open positions at the last price (the real ones, else the one drawn with a size).
+    var openResult: OpenResult?
     var selectedPositionLine: String?
     /// Drawing being created.
     var draft: Drawing?
@@ -884,9 +886,28 @@ struct ChartRenderer {
                            Color(hex: drawing.colorHex)))
         }
         var placed: [CGRect] = []
+        if let rect = drawOpenResult(&context) { placed.append(rect) }
         for label in labels where label.y >= layout.main.minY && label.y <= layout.main.maxY {
             placed.append(drawTradeLabel(label.text, y: label.y, color: label.color, avoiding: placed, in: &context))
         }
+    }
+
+    /// "PnL +3.20 $ (+4.6 %)" on the last price line, against the price axis: green or red, kept
+    /// in view when the price leaves the visible range so that the open position's result stays
+    /// readable whatever the zoom.
+    private func drawOpenResult(_ context: inout GraphicsContext) -> CGRect? {
+        guard let result = input.openResult, let price = input.lastPrice else { return nil }
+        let text = "PnL \(signedMoney(result.pnl)) (\(PlanText.share(result.returnOnDeposit)))"
+        let resolved = context.resolve(Text(text).font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(Color.white))
+        let size = resolved.measure(in: CGSize(width: layout.plotWidth, height: 40))
+        let width = size.width + 10
+        let height = size.height + 4
+        let y = min(max(input.geometry.y(forPrice: price), layout.main.minY + height / 2 + 2), layout.main.maxY - height / 2 - 2)
+        let rect = CGRect(x: max(4, layout.plotWidth - width - 4), y: y - height / 2, width: width, height: height)
+        let color = Color(hex: result.pnl >= 0 ? TradeLevel.openLong.colorHex : TradeLevel.liquidation.colorHex)
+        context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(color))
+        context.draw(resolved, at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
+        return rect
     }
 
     /// Label on a level: above it on the left if that spot is free, else the spot (right, below,

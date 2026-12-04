@@ -37,7 +37,7 @@ struct ChartRenderInput {
     /// Drawing being created.
     var draft: Drawing?
     var selectedDrawingID: UUID?
-    /// Active price alerts of the displayed symbol.
+    /// Price alerts of the displayed symbol: active ones in amber, fired ones in grey.
     var alerts: [PriceAlert]
     var selectedAlertID: UUID?
     /// Current price of the bands watched by Trend zone alerts (displayed symbol and timeframe).
@@ -749,9 +749,11 @@ struct ChartRenderer {
     // MARK: Alerts
 
     static let alertColor = Color(hex: "#FFB300")
+    /// A fired alert stays on the chart in grey, ready to be re-armed or moved.
+    static let firedAlertColor = Color(hex: "#9598A1")
 
     private func drawAlertLines(_ context: inout GraphicsContext) {
-        let levels = input.alerts.map { ($0.price, Self.alertColor, $0.id == input.selectedAlertID) }
+        let levels = input.alerts.map { ($0.price, $0.isActive ? Self.alertColor : Self.firedAlertColor, $0.id == input.selectedAlertID) }
             + input.zoneAlertLevels.map { ($0.price, Color(hex: $0.colorHex), false) }
         for (price, color, selected) in levels {
             let y = crisp(input.geometry.y(forPrice: price))
@@ -768,11 +770,12 @@ struct ChartRenderer {
     }
 
     /// Tag with a bell on the price axis (amber for price alerts, zone color for Trend alerts).
-    private func alertTag(_ context: inout GraphicsContext, price: Double, y: CGFloat, color: Color = ChartRenderer.alertColor) {
+    private func alertTag(_ context: inout GraphicsContext, price: Double, y: CGFloat, color: Color = ChartRenderer.alertColor,
+                          fired: Bool = false) {
         let text = context.resolve(Text(input.priceFormat.string(price))
             .font(.system(size: 11, weight: .medium).monospacedDigit())
             .foregroundStyle(Color.black))
-        var bell = context.resolve(Image(systemName: "bell.fill"))
+        var bell = context.resolve(Image(systemName: fired ? "bell.slash.fill" : "bell.fill"))
         bell.shading = .color(.black)
         let size = text.measure(in: CGSize(width: 300, height: 40))
         let rect = CGRect(x: layout.plotWidth + 1, y: y - size.height / 2 - 2,
@@ -1040,7 +1043,8 @@ struct ChartRenderer {
         for alert in input.alerts {
             let y = mainScale.y(alert.price)
             guard y > layout.main.minY, y < layout.main.maxY else { continue }
-            alertTag(&context, price: alert.price, y: y)
+            alertTag(&context, price: alert.price, y: y, color: alert.isActive ? Self.alertColor : Self.firedAlertColor,
+                     fired: !alert.isActive)
         }
         for level in input.zoneAlertLevels {
             let y = mainScale.y(level.price)

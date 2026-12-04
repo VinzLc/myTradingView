@@ -74,6 +74,13 @@ final class AlertCenter {
         return alerts.filter { $0.isActive && $0.instrument.id == instrumentID }
     }
 
+    /// Alerts of a symbol for its chart: the active ones and those that fired, which stay drawn
+    /// (greyed) until deleted, ready to be re-armed or moved.
+    func alerts(for instrumentID: Instrument.ID?) -> [PriceAlert] {
+        guard let instrumentID else { return [] }
+        return alerts.filter { $0.instrument.id == instrumentID }
+    }
+
     func alert(_ id: UUID) -> PriceAlert? {
         alerts.first { $0.id == id }
     }
@@ -90,14 +97,22 @@ final class AlertCenter {
         if let id = draft.existingID, let index = alerts.firstIndex(where: { $0.id == id }) {
             var alert = alerts[index]
             alert.price = draft.price
-            alert.condition = draft.condition
             alert.note = draft.note
             alerts[index] = alert.rearmed(currentPrice: current)
         } else {
-            alerts.append(PriceAlert(instrument: draft.instrument, price: draft.price, condition: draft.condition,
-                                     referencePrice: current, note: draft.note))
+            alerts.append(PriceAlert(instrument: draft.instrument, price: draft.price, referencePrice: current, note: draft.note))
         }
         notifier.requestAuthorizationIfNeeded()
+    }
+
+    /// A new alert at `price` (placed on the chart): it fires when the price touches it.
+    @discardableResult
+    func add(_ instrument: Instrument, price: Double) -> UUID {
+        let alert = PriceAlert(instrument: instrument, price: price,
+                               referencePrice: currentPrice(of: instrument) ?? price)
+        alerts.append(alert)
+        notifier.requestAuthorizationIfNeeded()
+        return alert.id
     }
 
     func rearm(_ id: UUID) {
@@ -273,20 +288,17 @@ struct AlertDraft: Identifiable {
     var existingID: UUID?
     var instrument: Instrument
     var price: Double
-    var condition: PriceAlert.Condition
     var note: String = ""
 
-    init(instrument: Instrument, price: Double, currentPrice: Double?) {
+    init(instrument: Instrument, price: Double) {
         self.instrument = instrument
         self.price = price
-        self.condition = currentPrice.map { PriceAlert.suggestedCondition(for: price, current: $0) } ?? .crossing
     }
 
     init(editing alert: PriceAlert) {
         existingID = alert.id
         instrument = alert.instrument
         price = alert.price
-        condition = alert.condition
         note = alert.note
     }
 }

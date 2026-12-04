@@ -138,6 +138,7 @@ final class ChartModel {
     var activeTool: DrawingKind? {
         didSet {
             if activeTool != .horizontalLine { toolLevel = nil }
+            if activeTool != nil, isPlacingAlert { isPlacingAlert = false }
             guard activeTool != oldValue else { return }
             draft = nil
             isAwaitingSecondPoint = false
@@ -176,11 +177,27 @@ final class ChartModel {
     }
     /// Level of the alert being dragged, before it is saved on release.
     var alertPreview: (id: UUID, price: Double)?
-    /// Active price alerts of the displayed symbol (see ChartModel+Alerts.swift).
+    /// The bell is armed: the next touch on the chart places an alert (see ChartModel+Alerts).
+    var isPlacingAlert = false {
+        didSet {
+            guard isPlacingAlert != oldValue else { return }
+            alertPlacement = nil
+            if isPlacingAlert {
+                activeTool = nil
+                selection = nil
+            }
+        }
+    }
+    /// Level of the alert being placed, while the finger is down (or under the pointer on Mac).
+    var alertPlacement: Double?
+    /// Price alerts of the displayed symbol, active or fired (see ChartModel+Alerts.swift).
     @ObservationIgnored var alertSource: () -> [PriceAlert] = { [] }
     @ObservationIgnored var onMoveAlert: (UUID, Double) -> Void = { _, _ in }
     @ObservationIgnored var onEditAlert: (UUID) -> Void = { _ in }
     @ObservationIgnored var onRemoveAlert: (UUID) -> Void = { _ in }
+    @ObservationIgnored var onRearmAlert: (UUID) -> Void = { _ in }
+    /// Creates an alert of the displayed symbol at a price; returns it to select it.
+    @ObservationIgnored var onPlaceAlert: (Double) -> UUID? = { _ in nil }
     /// Drawing being created.
     var draft: Drawing?
     /// Two-point drawing whose first point was placed by a tap / click.
@@ -363,14 +380,15 @@ final class ChartModel {
             selectedPositionLine: selectedPositionLine,
             draft: draft,
             selectedDrawingID: selectedDrawingID,
-            // The alert being dragged is drawn at its new level.
+            // The alert being dragged is drawn at its new level, the one being placed where it will be.
             alerts: alerts.map { alert in
                 guard let preview = alertPreview, preview.id == alert.id else { return alert }
                 var moved = alert
                 moved.price = preview.price
+                moved.triggeredAt = nil
                 return moved
-            },
-            selectedAlertID: selectedAlertID,
+            } + (placementAlert.map { [$0] } ?? []),
+            selectedAlertID: alertPlacement != nil ? Self.placementID : selectedAlertID,
             zoneAlertLevels: zoneLevels,
             liquidity: liquidityLayer,
             legendFrame: legendFrame,
@@ -420,6 +438,7 @@ final class ChartModel {
         if instrument == self.instrument, phase != .idle, !isFailed { return }
         if instrument != self.instrument {
             cancelDrawing()
+            isPlacingAlert = false
             selection = nil
             alertPreview = nil
             drawings = drawingStore.drawings(for: instrument.id)

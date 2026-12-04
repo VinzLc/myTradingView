@@ -85,4 +85,41 @@ extension ChartModel {
         alertPreview = nil
         onMoveAlert(preview.id, preview.price)
     }
+
+    // MARK: Placing
+
+    /// Id of the line drawn for the alert being placed.
+    static let placementID = UUID(uuidString: "00000000-0000-0000-0000-00000000A1E7")!
+
+    /// Arms the bell: the next touch places an alert where the finger is lifted.
+    func beginAlertPlacement() {
+        guard instrument != nil else { return }
+        isPlacingAlert = true
+    }
+
+    func cancelAlertPlacement() {
+        isPlacingAlert = false
+    }
+
+    /// The level under the finger (or pointer), on a bar's price when the magnet is on.
+    func previewAlertPlacement(at location: CGPoint, layout: ChartLayout) {
+        guard isPlacingAlert, layout.main.contains(location) else { return }
+        alertPlacement = chartPoint(at: location, layout: layout).price
+    }
+
+    /// Creates the alert at the previewed level and selects it, ready to be moved.
+    func placeAlert() {
+        guard isPlacingAlert, let price = alertPlacement, price > 0 else { return }
+        isPlacingAlert = false
+        if let id = onPlaceAlert(price) { selectedAlertID = id }
+    }
+
+    /// The line of the alert being placed, drawn like an alert.
+    var placementAlert: PriceAlert? {
+        guard let price = alertPlacement, let instrument else { return nil }
+        var alert = PriceAlert(instrument: instrument, price: price, referencePrice: price)
+        alert.id = Self.placementID
+        return alert
+    }
 }
+

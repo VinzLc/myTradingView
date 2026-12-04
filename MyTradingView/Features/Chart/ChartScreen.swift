@@ -21,14 +21,14 @@ struct ChartScreen: View {
                 Divider()
             }
             ChartView(model: chart,
-                      alerts: app.alerts.activeAlerts(for: chart.instrument?.id),
+                      alerts: app.alerts.alerts(for: chart.instrument?.id),
                       zoneAlerts: app.alerts.activeTrendAlerts(for: chart.instrument?.id, timeframe: chart.timeframe),
                       signals: app.signals.signals(for: chart.instrument, timeframe: chart.timeframe),
                       plan: running.map { chartPlan($0, timeframe: chart.timeframe) },
                       planResult: running?.outcome.map(PlanText.result),
                       onShowSignals: { app.isSignalsPresented = true },
                       onShowPlan: { app.showPlan(of: $0) }) { price in
-                app.newAlert(price: price)
+                app.placeAlert(at: price)
             }
             if isCompact {
                 Divider()
@@ -237,17 +237,27 @@ struct ChartToolbar: View {
             .buttonStyle(.plain)
             .help("Signaux BTC · SOL · JUP")
 
-            Button {
-                app.isAlertsPresented = true
+            // A touch arms the bell (the next touch on the chart places an alert); held, its menu
+            // offers the list of alerts.
+            Menu {
+                Button("Placer une alerte", systemImage: "bell.badge.plus") { chart.beginAlertPlacement() }
+                Button("Toutes les alertes…", systemImage: "list.bullet") { app.isAlertsPresented = true }
             } label: {
                 let hasAlerts = !app.alerts.activeAlerts(for: chart.instrument?.id).isEmpty
-                Image(systemName: hasAlerts ? "bell.badge" : "bell")
+                Image(systemName: chart.isPlacingAlert ? "bell.fill" : hasAlerts ? "bell.badge" : "bell")
                     .font(.system(size: 14))
+                    .foregroundStyle(chart.isPlacingAlert ? Color.accentColor : Color.primary)
                     .frame(width: 32, height: 30)
                     .contentShape(Rectangle())
+            } primaryAction: {
+                if chart.isPlacingAlert { chart.cancelAlertPlacement() } else { chart.beginAlertPlacement() }
             }
+            .menuStyle(.button)
             .buttonStyle(.plain)
-            .help("Alertes de prix (⌥A pour en créer une)")
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .disabled(chart.instrument == nil)
+            .help("Placer une alerte sur le graphique (⌥A) ; maintenir pour la liste des alertes")
 
             Button {
                 app.isIndicatorsPresented = true

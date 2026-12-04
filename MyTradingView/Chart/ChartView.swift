@@ -4,7 +4,7 @@ import TradingCore
 /// Interactive price chart: Canvas rendering + legends + gestures + drawing controls.
 struct ChartView: View {
     let model: ChartModel
-    /// Active alerts of the displayed symbol, drawn as dashed levels.
+    /// Alerts of the displayed symbol (active and fired), drawn as dashed levels.
     var alerts: [PriceAlert] = []
     /// Active Trend zone alerts of the displayed symbol and timeframe.
     var zoneAlerts: [TrendAlert] = []
@@ -59,7 +59,7 @@ struct ChartView: View {
             .simultaneousGesture(magnifyGesture)
             .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { value in
                 // Two quick small drags (adjusting an axis) also make a double tap: not a reset.
-                guard model.activeTool == nil, !interaction.movedRecently else { return }
+                guard model.activeTool == nil, !model.isPlacingAlert, !interaction.movedRecently else { return }
                 // On the price axis: back to auto-scale. Elsewhere: back to the default view.
                 if ChartInteraction.isOnPriceAxis(value.location, layout: layout) {
                     model.resetPriceScale()
@@ -73,6 +73,9 @@ struct ChartView: View {
                     model.crosshair = location
                     if model.isAwaitingSecondPoint {
                         model.updateDraftEnd(to: location, layout: layout)
+                    }
+                    if model.isPlacingAlert {
+                        model.previewAlertPlacement(at: location, layout: layout)
                     }
                     #if os(macOS)
                     interaction.updateCursor(at: location, layout: layout)
@@ -113,7 +116,7 @@ struct ChartView: View {
     @ViewBuilder
     private func signalBanner(layout: ChartLayout) -> some View {
         let bars = model.candles
-        if model.activeTool == nil, model.selection == nil, bars.count > 3, let signal = signals.last,
+        if model.activeTool == nil, !model.isPlacingAlert, model.selection == nil, bars.count > 3, let signal = signals.last,
            plan != nil || signal.barTime >= bars[bars.count - 3].time {
             Button {
                 if let onShowPlan, plan != nil { onShowPlan(signal) } else { onShowSignals?() }
@@ -146,6 +149,11 @@ struct ChartView: View {
         let anchor = CGPoint(x: layout.size.width / 2, y: max(layout.main.maxY - 80, 60))
         if let tool = model.activeTool {
             DrawingHintBanner(model: model, tool: tool)
+                .frame(maxWidth: max(0, layout.size.width - 24))
+                .fixedSize(horizontal: false, vertical: true)
+                .position(anchor)
+        } else if model.isPlacingAlert {
+            AlertPlacementBanner(model: model)
                 .frame(maxWidth: max(0, layout.size.width - 24))
                 .fixedSize(horizontal: false, vertical: true)
                 .position(anchor)

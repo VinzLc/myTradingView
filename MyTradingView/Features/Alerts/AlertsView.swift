@@ -151,7 +151,7 @@ struct AlertRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(alert.instrument.displaySymbol).font(.subheadline.weight(.semibold))
-                    Text("\(alert.condition.title) \(format.string(alert.price))")
+                    Text(format.string(alert.price))
                         .font(.subheadline.monospacedDigit())
                 }
                 if let triggeredAt = alert.triggeredAt {
@@ -191,17 +191,16 @@ struct AlertEditorView: View {
                 }
                 LabeledContent("Cours actuel", value: current.map(format.string) ?? "—")
             }
-            Section("Condition") {
-                Picker("Le prix", selection: $draft.condition) {
-                    ForEach(PriceAlert.Condition.allCases) { condition in
-                        Text(condition.title).tag(condition)
-                    }
-                }
+            Section {
                 TextField("Niveau", value: $draft.price, format: .number.precision(.fractionLength(0...8)))
                     .monospacedDigit()
                     #if os(iOS)
                     .keyboardType(.decimalPad)
                     #endif
+            } header: {
+                Text("Niveau")
+            } footer: {
+                Text("L'alerte se déclenche dès que le prix touche ce niveau, par le haut ou par le bas.")
             }
             Section("Note") {
                 TextField("Optionnelle (ex. cassure de résistance)", text: $draft.note, axis: .vertical)

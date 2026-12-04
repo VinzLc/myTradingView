@@ -42,7 +42,7 @@ struct ChartCommands: Commands {
                 .keyboardShortcut("k")
             Button("Indicateurs…") { app.isIndicatorsPresented = true }
                 .keyboardShortcut("i")
-            Button("Nouvelle alerte…") { app.newAlert() }
+            Button("Placer une alerte") { app.chart.beginAlertPlacement() }
                 .keyboardShortcut("a", modifiers: .option)
                 .disabled(app.chart.instrument == nil)
             Button("Alertes…") { app.isAlertsPresented = true }

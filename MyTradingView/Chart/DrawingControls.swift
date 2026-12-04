@@ -24,6 +24,29 @@ struct DrawingHintBanner: View {
     }
 }
 
+/// Shown while the bell is armed: the next touch on the chart places an alert.
+struct AlertPlacementBanner: View {
+    let model: ChartModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "bell.badge.plus")
+                .foregroundStyle(ChartRenderer.alertColor)
+            Text(model.alertPlacement.map { "Alerte à \(model.priceFormat.string($0)) : relâche pour la poser" }
+                 ?? "Touche le graphique au prix de l'alerte")
+                .monospacedDigit()
+                .lineLimit(2)
+            Button("Annuler") { model.cancelAlertPlacement() }
+                .fontWeight(.semibold)
+                .buttonStyle(.borderless)
+        }
+        .font(.footnote)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .floatingBackground(in: Capsule())
+    }
+}
+
 /// Edit bar of the selected drawing: color, extension, trade level and position size, alert, delete.
 struct DrawingSelectionBar: View {
     let model: ChartModel
@@ -135,14 +158,33 @@ struct AlertSelectionBar: View {
     var body: some View {
         let price = model.alertPreview?.id == alert.id ? model.alertPreview?.price ?? alert.price : alert.price
         HStack(spacing: 6) {
-            Image(systemName: "bell.fill")
-                .foregroundStyle(ChartRenderer.alertColor)
+            Image(systemName: alert.isActive ? "bell.fill" : "bell.slash.fill")
+                .foregroundStyle(alert.isActive ? ChartRenderer.alertColor : ChartRenderer.firedAlertColor)
                 .padding(.leading, 4)
-            Text("\(alert.condition.shortTitle) \(model.priceFormat.string(price))")
-                .font(.footnote.weight(.semibold).monospacedDigit())
-                .padding(.trailing, 4)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Alerte \(model.priceFormat.string(price))")
+                    .font(.footnote.weight(.semibold).monospacedDigit())
+                if let triggeredAt = alert.triggeredAt {
+                    Text("déclenchée \(AlertNotifier.when(triggeredAt))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.trailing, 4)
 
             Divider().frame(height: 20)
+
+            if !alert.isActive {
+                Button {
+                    model.onRearmAlert(alert.id)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .frame(width: 32, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Réactiver l'alerte (la déplacer la réactive aussi)")
+            }
 
             Button {
                 model.onEditAlert(alert.id)
@@ -152,7 +194,7 @@ struct AlertSelectionBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Modifier l'alerte : sens, prix, note")
+            .help("Modifier l'alerte : prix, note")
 
             Button(role: .destructive) {
                 model.onRemoveAlert(alert.id)

@@ -28,8 +28,8 @@ final class AlertNotifier: NSObject, UNUserNotificationCenterDelegate {
     func send(_ alert: PriceAlert, price: Double, crossedAt: Date? = nil) {
         let format = PriceFormat.infer(fromPrice: alert.price, assetClass: alert.instrument.assetClass)
         var body = crossedAt.map {
-            "\(alert.condition.title) \(format.string(alert.price)) \(Self.when($0)) — cours actuel : \(format.string(price))"
-        } ?? "\(alert.condition.title) \(format.string(alert.price)) — cours : \(format.string(price))"
+            "Prix touché : \(format.string(alert.price)) \(Self.when($0)) — cours actuel : \(format.string(price))"
+        } ?? "Prix touché : \(format.string(alert.price)) — cours : \(format.string(price))"
         if !alert.note.isEmpty { body += "\n\(alert.note)" }
         post(title: "\(alert.instrument.displaySymbol) · alerte de prix", body: body,
              instrumentID: alert.instrument.id, timeframe: nil, identifier: alert.id.uuidString)

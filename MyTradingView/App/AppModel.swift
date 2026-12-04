@@ -99,10 +99,15 @@ final class AppModel {
         // Price alerts selected and dragged on the chart.
         chart.alertSource = { [weak self] in
             guard let self else { return [] }
-            return alerts.activeAlerts(for: chart.instrument?.id)
+            return alerts.alerts(for: chart.instrument?.id)
         }
         chart.onMoveAlert = { [weak self] id, price in self?.alerts.move(id, to: price) }
         chart.onRemoveAlert = { [weak self] id in self?.alerts.remove(id) }
+        chart.onRearmAlert = { [weak self] id in self?.alerts.rearm(id) }
+        chart.onPlaceAlert = { [weak self] price in
+            guard let self, let instrument = chart.instrument else { return nil }
+            return alerts.add(instrument, price: price)
+        }
         chart.onEditAlert = { [weak self] id in
             guard let self, let alert = alerts.alert(id) else { return }
             alertDraft = AlertDraft(editing: alert)
@@ -194,12 +199,14 @@ final class AppModel {
     func makeAlertDraft(price: Double?) -> AlertDraft? {
         guard let instrument = chart.instrument else { return nil }
         let current = alerts.currentPrice(of: instrument) ?? chart.rawCandles.last?.close
-        return AlertDraft(instrument: instrument, price: price ?? current ?? 0, currentPrice: current)
+        return AlertDraft(instrument: instrument, price: price ?? current ?? 0)
     }
 
-    /// Opens the alert form for the displayed symbol, pre-filled with `price` (or the last price).
-    func newAlert(price: Double? = nil) {
-        alertDraft = makeAlertDraft(price: price)
+    /// An alert on the displayed symbol at `price` (a level's, a Fibonacci ratio's, a Jupiter
+    /// line's), created at once and selected on the chart: no form to fill.
+    func placeAlert(at price: Double) {
+        guard let instrument = chart.instrument, price > 0 else { return }
+        chart.selectedAlertID = alerts.add(instrument, price: price)
     }
 
     /// Shows the Jupiter plan of a signal of the displayed chart.

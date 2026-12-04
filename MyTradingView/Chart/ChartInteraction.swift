@@ -17,8 +17,9 @@ import AppKit
 /// - Drawings: with a tool selected, drag from one point to the other (or tap / click
 ///   both points). Drag a selected drawing's line to move it, or a handle to reshape it.
 ///   On touch screens a drawing must be selected (tap) before it can be dragged.
-/// - Price alerts: selected and dragged like a level. A tap on what is already selected
-///   selects what lies under it (an alert set on a drawn level).
+/// - Price alerts: placed with the bell (the line follows the finger, released where it should
+///   be), then selected and dragged like a level. A tap on what is already selected selects
+///   what lies under it (an alert set on a drawn level).
 @MainActor
 final class ChartInteraction {
     private enum Mode: Equatable {
@@ -27,6 +28,8 @@ final class ChartInteraction {
         case movingDrawing(id: UUID, original: [ChartPoint], start: CGPoint)
         case movingHandle(id: UUID, index: Int)
         case movingAlert(id: UUID, original: Double, start: CGPoint)
+        /// Placing a new alert: its line follows the finger until released.
+        case placingAlert
         /// Dragging the price axis, from the prices displayed when the drag began.
         case scalingPrice(start: ClosedRange<Double>)
         /// Dragging the time axis.
@@ -129,6 +132,8 @@ final class ChartInteraction {
             model.moveHandle(id, index: index, to: value.location, layout: layout)
         case .movingAlert(let id, let original, let start):
             model.dragAlert(id, from: original, start: start, to: value.location, layout: layout)
+        case .placingAlert:
+            model.previewAlertPlacement(at: value.location, layout: layout)
         }
     }
 
@@ -143,6 +148,8 @@ final class ChartInteraction {
             model.selection = model.selectionAfterTap(tapHits)
         case .drawing:
             finishDrawing(value, model: model)
+        case .placingAlert:
+            model.placeAlert()
         case .movingDrawing, .movingHandle, .movingAlert:
             let moved = hypot(value.translation.width, value.translation.height) > 3
             if case .movingAlert = mode {
@@ -183,6 +190,12 @@ final class ChartInteraction {
 
     /// Touch-down when drawings are involved. Returns true when the touch is consumed.
     private func beginDrawingInteraction(at location: CGPoint, model: ChartModel, layout: ChartLayout) -> Bool {
+        if model.isPlacingAlert {
+            guard layout.main.contains(location) else { return true }
+            model.previewAlertPlacement(at: location, layout: layout)
+            mode = .placingAlert
+            return true
+        }
         if model.activeTool != nil {
             guard layout.main.contains(location) else { return true }
             if model.draft != nil, model.isAwaitingSecondPoint {

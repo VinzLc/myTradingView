@@ -10,32 +10,18 @@ struct AlertTests {
         PriceAlert(instrument: btc, price: price, condition: condition, referencePrice: 90)
     }
 
-    @Test func crossingUp() {
-        let up = alert(.crossingUp)
-        #expect(up.isTriggered(from: 99, to: 100))
-        #expect(up.isTriggered(from: 95, to: 105))
-        #expect(!up.isTriggered(from: 100, to: 101)) // already at the level: no crossing
-        #expect(!up.isTriggered(from: 105, to: 95))
-        #expect(!up.isTriggered(from: 90, to: 99))
-    }
-
-    @Test func crossingDown() {
-        let down = alert(.crossingDown)
-        #expect(down.isTriggered(from: 101, to: 100))
-        #expect(down.isTriggered(from: 105, to: 95))
-        #expect(!down.isTriggered(from: 95, to: 105))
-    }
-
-    @Test func crossingEitherWay() {
-        let any = alert(.crossing)
-        #expect(any.isTriggered(from: 95, to: 105))
-        #expect(any.isTriggered(from: 105, to: 95))
-        #expect(!any.isTriggered(from: 95, to: 99))
-    }
-
-    @Test func suggestedCondition() {
-        #expect(PriceAlert.suggestedCondition(for: 110, current: 100) == .crossingUp)
-        #expect(PriceAlert.suggestedCondition(for: 90, current: 100) == .crossingDown)
+    @Test func touchFromEitherSide() {
+        // Whatever direction an earlier version saved, the level fires when the price touches it.
+        for condition in PriceAlert.Condition.allCases {
+            let level = alert(condition)
+            #expect(level.isTriggered(from: 99, to: 100))   // reached
+            #expect(level.isTriggered(from: 101, to: 100))
+            #expect(level.isTriggered(from: 95, to: 105))   // went through
+            #expect(level.isTriggered(from: 105, to: 95))
+            #expect(!level.isTriggered(from: 100, to: 101)) // the touch was the previous price
+            #expect(!level.isTriggered(from: 90, to: 99))
+            #expect(!level.isTriggered(from: 105, to: 101))
+        }
     }
 
     @Test func triggerAndRearm() {
@@ -96,13 +82,14 @@ struct AlertTests {
     }
 
     @Test func movedOnTheChart() {
-        // An alert above the price dragged under it: it now waits for the price to come down.
+        // An alert above the price dragged under it fires when the price comes down to it.
         let up = alert(.crossingUp, at: 110)
         let moved = up.moved(to: 95, currentPrice: 100, at: Date(timeIntervalSince1970: 5))
-        #expect(moved.price == 95 && moved.condition == .crossingDown && moved.referencePrice == 100)
+        #expect(moved.price == 95 && moved.referencePrice == 100 && moved.isTriggered(from: 100, to: 94))
         #expect(moved.armedSince == Date(timeIntervalSince1970: 5) && moved.id == up.id && moved.isActive)
-        // "Croise" stays as it is.
-        #expect(alert(.crossing, at: 110).moved(to: 95, currentPrice: 100).condition == .crossing)
+        // A fired alert moved is watching again.
+        let fired = up.triggered(at: Date(timeIntervalSince1970: 3), price: 110)
+        #expect(fired.moved(to: 120, currentPrice: 111).isActive)
     }
 
     @Test func codable() throws {

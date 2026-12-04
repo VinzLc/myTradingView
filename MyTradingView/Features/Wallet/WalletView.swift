@@ -163,7 +163,8 @@ private struct ClosedPositionRow: View {
         let red = Color(hex: "#F23645")
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
-                Text("\(position.side == .long ? "▲ LONG" : "▼ SHORT") \(position.market)")
+                Text("\(position.side == .long ? "▲ LONG" : "▼ SHORT") \(position.market)"
+                     + (position.leverage.map { " · \(PlanText.leverage(($0 * 10).rounded() / 10))" } ?? ""))
                     .font(.caption.weight(.bold))
                     .foregroundStyle(position.side == .long ? green : red)
                 Text(ending).font(.caption).foregroundStyle(.secondary)

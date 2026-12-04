@@ -69,6 +69,10 @@ public struct ClosedPerpPosition: Hashable, Sendable, Identifiable {
     public var exit: Exit
     public var openedAt: Date
     public var closedAt: Date
+    /// Leverage the position was taken at, as Jupiter counts it: size over the collateral left
+    /// once the opening fees are paid (6 354.79 $ on 1 819.58 − 4.45 $: x3.5). Nil when the
+    /// deposit isn't known.
+    public var leverage: Double? = nil
 
     public var returnOnDeposit: Double { deposit > 0 ? netPnl / deposit : 0 }
 
@@ -97,6 +101,8 @@ public enum JupiterHistory {
             var deposit = 0.0
             var pnl = 0.0
             var fees = 0.0
+            /// Fees of the increases: they come off the collateral.
+            var openingFees = 0.0
         }
         var open: [String: Open] = [:]
         var closed: [ClosedPerpPosition] = []
@@ -111,6 +117,7 @@ public enum JupiterHistory {
                 position.entryUnits += trade.sizeUsd / trade.price
                 position.deposit += max(0, -trade.collateralUsdDelta)
                 position.fees += trade.fee
+                position.openingFees += trade.fee
                 open[trade.positionID] = position
             case .decrease:
                 // A decrease of a position opened before the trades given: skipped.
@@ -137,7 +144,8 @@ public enum JupiterHistory {
                     entryPrice: position.entrySize / position.entryUnits,
                     exitPrice: position.exitUnits > 0 ? position.exitSize / position.exitUnits : trade.price,
                     sizeUsd: position.peak, deposit: position.deposit, netPnl: net, exit: exit,
-                    openedAt: position.openedAt, closedAt: trade.time))
+                    openedAt: position.openedAt, closedAt: trade.time,
+                    leverage: position.deposit > position.openingFees ? position.peak / (position.deposit - position.openingFees) : nil))
             }
         }
         return closed.reversed()

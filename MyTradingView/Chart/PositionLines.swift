@@ -68,18 +68,23 @@ enum PositionLines {
         return lines
     }
 
-    /// Entry in grey, and the exit: gold when it took a profit, red when liquidated or stopped,
-    /// grey for a loss taken by hand.
+    /// Entry in grey, with the leverage, the size and the profit taken; and the exit: gold when it
+    /// took a profit, red when liquidated or stopped, grey for a loss taken by hand.
     private static func closed(_ position: ClosedPerpPosition) -> [PositionLine] {
         let grey = TradeLevel.closedLong.colorHex
         let red = TradeLevel.liquidation.colorHex
         let gold = TradeLevel.lastTakeProfit.colorHex
         let key = "closed-\(position.id)"
-        let dates = "\(position.openedAt.formatted(.dateTime.day().month(.abbreviated))) → \(position.closedAt.formatted(.dateTime.day().month(.abbreviated)))"
         let entryTitle = "\(position.side == .long ? "LONG" : "SHORT") fermé"
-        let entry = PositionLine(key: "\(key)-entry", price: position.entryPrice, colorHex: grey, dashed: true,
-                                 title: entryTitle, label: "\(entryTitle) · \(PlanText.dollars(position.sizeUsd)) · \(dates)")
         let result = "\(PlanText.signedDollars(position.netPnl)) (\(PlanText.share(position.returnOnDeposit)))"
+        // "LONG fermé x5 · 6 435 $ · Profit réalisé +408 $ (+32 %) · 3 déc."
+        var label = entryTitle
+        if let leverage = position.leverage { label += " \(PlanText.leverage((leverage * 10).rounded() / 10))" }
+        label += " · \(PlanText.dollars(position.sizeUsd))"
+        label += " · \(position.netPnl >= 0 ? "Profit réalisé" : "Perte réalisée") \(result)"
+        label += " · \(dates(from: position.openedAt, to: position.closedAt))"
+        let entry = PositionLine(key: "\(key)-entry", price: position.entryPrice, colorHex: grey, dashed: true,
+                                 title: entryTitle, label: label)
         let (title, color, onGold): (String, String, Bool) = switch position.exit {
         case .liquidation: ("Liquidé", red, false)
         case .stopLoss: ("SL touché", red, false)
@@ -88,5 +93,16 @@ enum PositionLines {
         let exit = PositionLine(key: "\(key)-exit", price: position.exitPrice, colorHex: color, dashed: true,
                                 title: title, label: "\(title) · \(result)", onGold: onGold)
         return [entry, exit]
+    }
+
+    /// "3 déc." for a single day, "24–27 nov." within a month, "29 oct. → 3 nov." across months.
+    static func dates(from start: Date, to end: Date) -> String {
+        let calendar = Calendar.current
+        let dayMonth = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        if calendar.isDate(start, inSameDayAs: end) { return end.formatted(dayMonth) }
+        if calendar.isDate(start, equalTo: end, toGranularity: .month) {
+            return "\(start.formatted(.dateTime.day()))–\(end.formatted(dayMonth))"
+        }
+        return "\(start.formatted(dayMonth)) → \(end.formatted(dayMonth))"
     }
 }

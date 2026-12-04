@@ -23,6 +23,8 @@ struct HistoryTests {
         #expect(abs(position.entryPrice - 2_000 / 22.5) < 1e-9)
         #expect(abs(position.exitPrice - 2_000 / (1_000 / 90 + 1_000 / 110)) < 1e-9)
         #expect(position.sizeUsd == 2_000 && position.deposit == 200)
+        // Size over the collateral left after the two opening fees: 2 000 / 198.
+        #expect(abs((position.leverage ?? 0) - 2_000 / 198) < 1e-9)
         // Net of the four trades' fees; closed by a TP order in profit.
         #expect(position.netPnl == 246 && position.returnOnDeposit == 1.23 && position.exit == .takeProfit)
         #expect(position.openedAt == Date(timeIntervalSince1970: 86_400) && position.closedAt == Date(timeIntervalSince1970: 4 * 86_400))
@@ -58,5 +60,9 @@ struct HistoryTests {
         #expect(trades[1].collateralUsdDelta == -100 && trades[1].pnl == 0 && trades[1].market == "SOL")
         let position = try #require(JupiterHistory.closedPositions(trades).first)
         #expect(abs(position.netPnl - 20.1) < 1e-9 && position.exit == .takeProfit && position.deposit == 100)
+        #expect(abs((position.leverage ?? 0) - 500 / 99.7) < 1e-9)
+        // Without a known deposit, no leverage.
+        let unknown = JupiterHistory.closedPositions([trade(.increase, 500, at: 100, day: 1), trade(.decrease, 500, at: 101, day: 2)])
+        #expect(unknown.first?.leverage == nil)
     }
 }

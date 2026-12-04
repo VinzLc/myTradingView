@@ -52,6 +52,29 @@ struct ParsingTests {
         #expect(result.meta.priceHint == 2)
     }
 
+    @Test func yahooExtendedHours() throws {
+        // A New York stock (EST, UTC−5) on 2026-12-04: session 9:30–16:00 (14:30–21:00 UTC).
+        func result(lastBarUTC: String, close: Double, prePost: Bool = true) throws -> YahooChartResponse.Result {
+            let formatter = ISO8601DateFormatter()
+            let last = formatter.date(from: lastBarUTC)!.timeIntervalSince1970
+            let json = """
+            {"chart":{"result":[{"meta":{"symbol":"AAPL","exchangeTimezoneName":"America/New_York",
+              "regularMarketPrice":100,"hasPrePostMarketData":\(prePost),
+              "currentTradingPeriod":{"regular":{"start":1796394600,"end":1796418000}}},
+              "timestamp":[\(last - 300),\(last)],
+              "indicators":{"quote":[{"open":[99,99],"high":[99,99],"low":[99,99],"close":[99.5,\(close)],"volume":[1,1]}]}}]}}
+            """
+            return try #require(try JSONDecoder().decode(YahooChartResponse.self, from: Data(json.utf8)).chart.result?.first)
+        }
+        let pre = try #require(YahooFinanceProvider.extendedHours(try result(lastBarUTC: "2026-12-04T13:00:00Z", close: 102)))
+        #expect(pre.session == .preMarket && pre.price == 102 && abs(pre.changePercent - 2) < 1e-9)
+        #expect(YahooFinanceProvider.extendedHours(try result(lastBarUTC: "2026-12-04T17:00:00Z", close: 101)) == nil)
+        let post = try #require(YahooFinanceProvider.extendedHours(try result(lastBarUTC: "2026-12-04T23:55:00Z", close: 99)))
+        #expect(post.session == .postMarket && abs(post.changePercent + 1) < 1e-9)
+        // Indices, currencies, crypto: no extended hours.
+        #expect(YahooFinanceProvider.extendedHours(try result(lastBarUTC: "2026-12-04T13:00:00Z", close: 102, prePost: false)) == nil)
+    }
+
     @Test func yahooErrorMessageIsExtracted() {
         let json = """
         {"chart":{"result":null,"error":{"code":"Unprocessable Entity","description":"5m data not available."}}}
@@ -133,6 +156,7 @@ struct LiveAPITests {
         let quotes = try await providers.yahoo.fetchSpark(symbols: ["AAPL", "^FCHI", "EURUSD=X"])
         #expect(quotes.count == 3)
         #expect(quotes["^FCHI"]?.changePercent != nil)
+        #expect(quotes["^FCHI"]?.extended == nil && quotes["EURUSD=X"]?.extended == nil)
         let results = try await providers.yahoo.search("lvmh")
         #expect(results.contains { $0.symbol == "MC.PA" })
     }

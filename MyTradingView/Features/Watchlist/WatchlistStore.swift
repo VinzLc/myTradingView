@@ -55,6 +55,11 @@ final class WatchlistStore {
     private(set) var collapsedSections: Set<UUID> {
         didSet { Persistence.save(collapsedSections, forKey: Self.collapsedKey) }
     }
+    /// Order of the symbols within each section (kept on this device only).
+    var sortOrder: WatchlistSort {
+        didSet { UserDefaults.standard.set(sortOrder.rawValue, forKey: Self.sortKey) }
+    }
+    private static let sortKey = "watchlist.sort"
 
     @ObservationIgnored private let hub: QuoteHub
 
@@ -62,6 +67,7 @@ final class WatchlistStore {
         self.hub = hub
         entries = Persistence.load([WatchlistEntry].self, forKey: Self.storageKey) ?? Self.defaults
         collapsedSections = Persistence.load(Set<UUID>.self, forKey: Self.collapsedKey) ?? []
+        sortOrder = UserDefaults.standard.string(forKey: Self.sortKey).flatMap(WatchlistSort.init(rawValue:)) ?? .manual
         hub.subscribe("watchlist", to: items)
     }
 
@@ -82,6 +88,35 @@ final class WatchlistStore {
             }
         }
         return rows
+    }
+
+    /// Rows on screen in the chosen order: each section's symbols sorted by their change (those
+    /// without one last, in their own order); as arranged by hand in manual order.
+    var displayedEntries: [WatchlistEntry] {
+        let visible = visibleEntries
+        guard sortOrder != .manual else { return visible }
+        var rows: [WatchlistEntry] = []
+        var run: [WatchlistEntry] = []
+        func flush() {
+            rows += sortOrder.sorted(run) { quotes[$0.id] }
+            run = []
+        }
+        for entry in visible {
+            if entry.section != nil {
+                flush()
+                rows.append(entry)
+            } else {
+                run.append(entry)
+            }
+        }
+        flush()
+        return rows
+    }
+
+    /// Removes rows by their id (from a sorted list, where positions differ from the saved order).
+    func remove(ids: Set<String>) {
+        entries.removeAll { ids.contains($0.id) }
+        collapsedSections = collapsedSections.filter { id in entries.contains { $0.section?.id == id } }
     }
 
     func contains(_ instrument: Instrument) -> Bool {
@@ -213,4 +248,54 @@ final class WatchlistStore {
             stock("RIVN", "Rivian Automotive, Inc."),
         ]
     }()
+}
+
+/// How the symbols of each section are ordered: by hand, or by their change of the day or out
+/// of the regular session (pre- / post-market), biggest rise or biggest fall first.
+enum WatchlistSort: String, CaseIterable, Identifiable {
+    case manual, dayChangeDown, dayChangeUp, extendedDown, extendedUp
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .manual: "Ordre manuel"
+        case .dayChangeDown: "Variation du jour : hausses d'abord"
+        case .dayChangeUp: "Variation du jour : baisses d'abord"
+        case .extendedDown: "Pré / post-market : hausses d'abord"
+        case .extendedUp: "Pré / post-market : baisses d'abord"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .manual: "line.3.horizontal"
+        case .dayChangeDown, .extendedDown: "arrow.down.right"
+        case .dayChangeUp, .extendedUp: "arrow.up.right"
+        }
+    }
+
+    /// The value sorted on, nil when the symbol has none (no quote yet, no extended hours).
+    func value(of quote: Quote?) -> Double? {
+        switch self {
+        case .manual: nil
+        case .dayChangeDown, .dayChangeUp: quote?.changePercent
+        case .extendedDown, .extendedUp: quote?.extended?.changePercent
+        }
+    }
+
+    /// `rows` sorted on their value, stable; rows without one keep their order, after the others.
+    func sorted(_ rows: [WatchlistEntry], quote: (Instrument) -> Quote?) -> [WatchlistEntry] {
+        guard self != .manual else { return rows }
+        let descending = self == .dayChangeDown || self == .extendedDown
+        let keyed = rows.enumerated().map { (offset: $0.offset, row: $0.element, value: $0.element.instrument.flatMap { value(of: quote($0)) }) }
+        return keyed.sorted { a, b in
+            switch (a.value, b.value) {
+            case let (x?, y?) where x != y: return descending ? x > y : x < y
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return a.offset < b.offset
+            }
+        }.map(\.row)
+    }
 }

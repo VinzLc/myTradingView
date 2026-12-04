@@ -9,8 +9,10 @@ struct WatchlistView: View {
     var body: some View {
         @Bindable var app = app
         let watchlist = app.watchlist
+        let rows = watchlist.displayedEntries
+        let isSorted = watchlist.sortOrder != .manual
         List(selection: $app.selection) {
-            ForEach(watchlist.visibleEntries) { entry in
+            ForEach(rows) { entry in
                 switch entry {
                 case .section(let section):
                     WatchlistSectionRow(section: section, isCollapsed: watchlist.collapsedSections.contains(section.id)) {
@@ -33,8 +35,9 @@ struct WatchlistView: View {
                         }
                 }
             }
-            .onDelete { watchlist.remove(atVisibleOffsets: $0) }
-            .onMove { watchlist.move(fromVisibleOffsets: $0, toVisibleOffset: $1) }
+            .onDelete { offsets in watchlist.remove(ids: Set(offsets.map { rows[$0].id })) }
+            // Moving by hand only in manual order: a sorted list follows the quotes.
+            .onMove(perform: isSorted ? nil : { watchlist.move(fromVisibleOffsets: $0, toVisibleOffset: $1) })
         }
         .navigationTitle("Watchlist")
         .alert("Nom de la section", isPresented: Binding(
@@ -60,6 +63,20 @@ struct WatchlistView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                @Bindable var watchlist = watchlist
+                Menu {
+                    Picker("Trier", selection: $watchlist.sortOrder) {
+                        ForEach(WatchlistSort.allCases) { order in
+                            Label(order.title, systemImage: order.systemImage).tag(order)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Label("Trier", systemImage: isSorted ? "arrow.up.arrow.down.circle.fill" : "arrow.up.arrow.down")
+                }
+                .help("Trier chaque section par variation du jour ou pré / post-market")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button("Ajouter un symbole", systemImage: "magnifyingglass") { app.isSearchPresented = true }
@@ -142,6 +159,9 @@ struct WatchlistRow: View {
                         .contentTransition(.numericText())
                         .animation(.default, value: quote.price)
                     ChangeBadge(percent: quote.changePercent)
+                    if let extended = quote.extended {
+                        ExtendedHoursLabel(extended: extended)
+                    }
                 } else {
                     ProgressView().controlSize(.small)
                 }
@@ -149,6 +169,35 @@ struct WatchlistRow: View {
             .fixedSize()
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// The second change, as on TradingView: "Pré +0.39 %" before the open, "Post −1.20 %" after
+/// the close (US stocks and ETFs).
+struct ExtendedHoursLabel: View {
+    let extended: ExtendedHoursQuote
+    var showsPrice = false
+    var priceFormat: PriceFormat?
+
+    var body: some View {
+        let value = extended.changePercent
+        HStack(spacing: 3) {
+            Image(systemName: extended.session == .preMarket ? "sunrise.fill" : "moon.fill")
+                .font(.system(size: 8))
+                .foregroundStyle(.secondary)
+            Text(extended.session.shortTitle)
+                .foregroundStyle(.secondary)
+            if showsPrice, let priceFormat {
+                Text(priceFormat.string(extended.price))
+            }
+            Text(PriceFormat.percent(value))
+                .foregroundStyle(value > 0 ? Color.marketUp : value < 0 ? Color.marketDown : .gray)
+        }
+        .font(.caption2.weight(.semibold).monospacedDigit())
+        .lineLimit(1)
+        .help(extended.session == .preMarket
+              ? "Pré-market : dernier prix avant l'ouverture, comparé à la dernière clôture"
+              : "Post-market : dernier prix après la clôture, comparé à la clôture du jour")
     }
 }
 

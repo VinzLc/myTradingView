@@ -203,20 +203,46 @@ public struct YahooFinanceProvider: MarketDataProvider {
         return result
     }
 
+    /// Quotes of the day, with the pre- or post-market price when there is one: five-minute
+    /// bars including the extended hours, whose last one tells the latest price.
     func fetchSpark(symbols: [String]) async throws -> [String: Quote] {
         let url = URL.build(Self.base + "/v7/finance/spark", [
-            ("symbols", symbols.joined(separator: ",")), ("range", "1d"), ("interval", "1d"),
+            ("symbols", symbols.joined(separator: ",")), ("range", "1d"), ("interval", "5m"), ("includePrePost", "true"),
         ])
         let response = try await http.decode(YahooSparkResponse.self, from: url)
         var quotes: [String: Quote] = [:]
         for item in response.spark.result ?? [] {
-            guard let meta = item.response?.first?.meta, let price = meta.regularMarketPrice else { continue }
+            guard let result = item.response?.first, let price = result.meta.regularMarketPrice else { continue }
+            let meta = result.meta
             let previous = meta.chartPreviousClose ?? meta.previousClose
             let change = meta.regularMarketChangePercent ?? previous.flatMap { $0 > 0 ? (price - $0) / $0 * 100 : nil }
             let time = meta.regularMarketTime.map { Date(timeIntervalSince1970: $0) } ?? Date()
-            quotes[item.symbol] = Quote(price: price, changePercent: change, time: time)
+            quotes[item.symbol] = Quote(price: price, changePercent: change, time: time, extended: Self.extendedHours(result))
         }
         return quotes
+    }
+
+    /// The pre- or post-market price of `result` (bars fetched with the extended hours): the
+    /// last bar's close when it lies before the regular session (pre-market) or after it
+    /// (post-market, until the next pre-market), against the last regular close. Nil for what
+    /// has no extended hours (indices, currencies, crypto) and during the regular session.
+    static func extendedHours(_ result: YahooChartResponse.Result) -> ExtendedHoursQuote? {
+        let meta = result.meta
+        guard meta.hasPrePostMarketData == true, let regular = meta.regularMarketPrice, regular > 0,
+              let end = meta.sessionEnd, let times = result.timestamp,
+              let closes = result.indicators.quote?.first?.close else { return nil }
+        guard let index = closes.indices.last(where: { $0 < times.count && closes[$0] != nil }),
+              let price = closes[index] else { return nil }
+        let timeOfDay = meta.localTimeOfDay(times[index])
+        let session: ExtendedHoursQuote.Session
+        if timeOfDay < meta.sessionStart {
+            session = .preMarket
+        } else if timeOfDay >= end {
+            session = .postMarket
+        } else {
+            return nil
+        }
+        return ExtendedHoursQuote(session: session, price: price, changePercent: (price - regular) / regular * 100)
     }
 
     // MARK: Parsing
@@ -270,6 +296,8 @@ struct YahooChartResponse: Decodable {
         let chartPreviousClose: Double?
         let previousClose: Double?
         let currentTradingPeriod: TradingPeriods?
+        /// US stocks and ETFs: bars before the open and after the close come with `includePrePost`.
+        let hasPrePostMarketData: Bool?
 
         struct TradingPeriods: Decodable {
             struct Period: Decodable {
@@ -297,7 +325,7 @@ struct YahooChartResponse: Decodable {
             return localTimeOfDay(end)
         }
 
-        private func localTimeOfDay(_ time: TimeInterval) -> TimeInterval {
+        func localTimeOfDay(_ time: TimeInterval) -> TimeInterval {
             let offset = TimeInterval(timeZone.secondsFromGMT(for: Date(timeIntervalSince1970: time)))
             let local = (time + offset).truncatingRemainder(dividingBy: 86_400)
             return local < 0 ? local + 86_400 : local

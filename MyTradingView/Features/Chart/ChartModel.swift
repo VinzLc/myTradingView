@@ -152,6 +152,10 @@ final class ChartModel {
     @ObservationIgnored var livePositionSource: (Instrument) -> [JupiterPerpPosition] = { _ in [] }
     /// The last Jupiter position closed on a symbol (from the wallet's trades).
     @ObservationIgnored var lastClosedSource: (Instrument) -> ClosedPerpPosition? = { _ in nil }
+    /// Live quote of a symbol (its pre- / post-market price goes into the legend).
+    @ObservationIgnored var quoteSource: (Instrument) -> Quote? = { _ in nil }
+    /// Called when another symbol is shown (its quote is then followed).
+    @ObservationIgnored var onShowInstrument: (Instrument) -> Void = { _ in }
     /// One thing at a time is selected: a drawing, a price alert or a line of a real position.
     var selectedDrawingID: UUID? {
         didSet {
@@ -444,6 +448,7 @@ final class ChartModel {
             drawings = drawingStore.drawings(for: instrument.id)
         }
         self.instrument = instrument
+        onShowInstrument(instrument)
         Persistence.save(instrument, forKey: Keys.instrument)
         liquidity.show(instrument)
         load()

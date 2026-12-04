@@ -6,11 +6,37 @@ public struct Quote: Hashable, Sendable {
     /// Daily change in percent (e.g. 1.25 means +1.25 %).
     public var changePercent: Double?
     public var time: Date
+    /// Price out of the regular session (US stocks before the open or after the close), as
+    /// TradingView shows it beside the day's change.
+    public var extended: ExtendedHoursQuote?
 
-    public init(price: Double, changePercent: Double?, time: Date) {
+    public init(price: Double, changePercent: Double?, time: Date, extended: ExtendedHoursQuote? = nil) {
         self.price = price
         self.changePercent = changePercent
         self.time = time
+        self.extended = extended
+    }
+}
+
+/// Last price traded before the regular session opens (pre-market) or after it closes
+/// (post-market, shown until the next pre-market), against the last regular close.
+public struct ExtendedHoursQuote: Hashable, Sendable {
+    public enum Session: String, Hashable, Sendable {
+        case preMarket, postMarket
+
+        /// "Pré" / "Post"
+        public var shortTitle: String { self == .preMarket ? "Pré" : "Post" }
+    }
+
+    public var session: Session
+    public var price: Double
+    /// Change from the last regular close, in percent.
+    public var changePercent: Double
+
+    public init(session: Session, price: Double, changePercent: Double) {
+        self.session = session
+        self.price = price
+        self.changePercent = changePercent
     }
 }
 

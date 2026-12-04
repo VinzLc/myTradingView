@@ -75,6 +75,10 @@ struct ChartLegendView: View {
                     }
                 }
                 .lineLimit(1)
+                if let extended = model.quoteSource(instrument)?.extended {
+                    ExtendedHoursLabel(extended: extended, showsPrice: true, priceFormat: model.priceFormat)
+                        .allowsHitTesting(false)
+                }
                 if let index, let candle = model.rawCandle(at: index) {
                     ohlc(candle, previousClose: model.rawCandle(at: index - 1)?.close)
                         .allowsHitTesting(false)

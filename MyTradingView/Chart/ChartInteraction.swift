@@ -111,8 +111,15 @@ final class ChartInteraction {
             guard abs(value.translation.height) > 3 || !model.isAutoScale else { return }
             model.scalePrice(from: start, by: exp(Double(value.translation.height) * 0.005))
         case .scalingTime:
-            // Right stretches the bars (zoom in), left squeezes them; the right edge stays put.
-            model.zoom(by: exp((value.translation.width - lastTranslation) * 0.006), anchorX: layout.plotWidth)
+            // The right edge stays put. Mac: right stretches the bars (zoom in), left squeezes them.
+            // iPhone: the other way round, the finger pulling the bars toward it as on a map: left
+            // zooms in, right zooms out.
+            #if os(iOS)
+            let direction = -1.0
+            #else
+            let direction = 1.0
+            #endif
+            model.zoom(by: exp(direction * (value.translation.width - lastTranslation) * 0.006), anchorX: layout.plotWidth)
             lastTranslation = value.translation.width
         case .drawing:
             model.updateDraftEnd(to: value.location, layout: layout)

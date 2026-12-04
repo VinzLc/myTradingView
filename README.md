@@ -6,7 +6,7 @@ Alternative personnelle à TradingView : une app native SwiftUI pour **Mac** et 
 
 **Graphique** (moteur maison, rendu `Canvas`, aligné au pixel)
 - Bougies, Heikin Ashi, barres OHLC, ligne, zone — volume en surimpression
-- Échelle de prix automatique, ou manuelle comme sur TradingView : en glissant sur l'axe des prix, puis en déplaçant le graphique verticalement (interrupteur AUTO toujours visible, bleu quand l'échelle est automatique). Axe du temps intelligent (heures → jours → mois → années selon le zoom), étirable en glissant sur les dates
+- Échelle de prix automatique, ou manuelle comme sur TradingView : en glissant sur l'axe des prix, puis en déplaçant le graphique verticalement (interrupteur AUTO toujours visible, bleu quand l'échelle est automatique). Axe du temps intelligent (heures → jours → mois → années selon le zoom), étirable en glissant sur les dates (sur Mac, vers la droite pour zoomer ; sur iPhone, vers la gauche)
 - Légende en haut à gauche : le bouton ⌃ au bout de la ligne du symbole replie les lignes d'indicateurs (« ⌄ 2 » une fois repliées) pour libérer le graphique ; le choix est retenu
 - Crosshair avec prix et date, légende OHLC de la bougie survolée, étiquette du dernier cours avec le **compte à rebours** avant la fermeture de la bougie, y compris en unité personnalisée et à la clôture de séance des actions (désactivable dans le menu du type de graphique)
 - Historique chargé automatiquement quand on remonte dans le temps

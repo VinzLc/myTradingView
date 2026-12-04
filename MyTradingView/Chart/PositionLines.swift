@@ -38,7 +38,9 @@ enum PositionLines {
         var entry = title
         if let size = position.size {
             let pnl = lastPrice.map(position.pnl(at:)) ?? position.pnlUsd
-            entry += " \(PlanText.leverage(size.leverage.rounded())) · \(PlanText.dollars(size.size))"
+            // Jupiter's leverage (x3.5), to one decimal: size over deposit drifts a little (3.501).
+            let leverage = position.leverage > 0 ? position.leverage : size.leverage
+            entry += " \(PlanText.leverage((leverage * 10).rounded() / 10)) · \(PlanText.dollars(size.size))"
             entry += " · PnL \(PlanText.signedDollars(pnl)) (\(PlanText.share(pnl / size.collateral)))"
         }
         var lines = [PositionLine(key: "\(key)-entry", price: position.entryPrice, colorHex: green, dashed: false,

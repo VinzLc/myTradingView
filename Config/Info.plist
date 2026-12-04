@@ -16,5 +16,17 @@
 	<array>
 		<string>com.vinz.MyTradingView.refresh</string>
 	</array>
+	<!-- mytradingview://chart?instrument=…&timeframe=… opens a chart (taps on ntfy notifications). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.vinz.MyTradingView</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>mytradingview</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

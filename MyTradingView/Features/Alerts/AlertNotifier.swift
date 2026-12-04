@@ -7,6 +7,8 @@ import UserNotifications
 final class AlertNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// Opens the chart of an instrument (on a timeframe, for zone alerts) when a notification is tapped.
     var onOpenInstrument: ((Instrument.ID, Timeframe?) -> Void)?
+    /// Sends what the Mac notifies on to the iPhone (ntfy), when switched on.
+    var relay: NtfyRelay?
 
     private var hasRequestedAuthorization = false
 
@@ -24,15 +26,16 @@ final class AlertNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// `crossedAt`: when the level was crossed, for a crossing found after the fact (Mac asleep,
-    /// app suspended); `price` is then the price now.
-    func send(_ alert: PriceAlert, price: Double, crossedAt: Date? = nil) {
+    /// app suspended); `price` is then the price now. `relayed`: false for an alert another
+    /// device fired (it relayed it itself).
+    func send(_ alert: PriceAlert, price: Double, crossedAt: Date? = nil, relayed: Bool = true) {
         let format = PriceFormat.infer(fromPrice: alert.price, assetClass: alert.instrument.assetClass)
         var body = crossedAt.map {
             "Prix touché : \(format.string(alert.price)) \(Self.when($0)) — cours actuel : \(format.string(price))"
         } ?? "Prix touché : \(format.string(alert.price)) — cours : \(format.string(price))"
         if !alert.note.isEmpty { body += "\n\(alert.note)" }
         post(title: "\(alert.instrument.displaySymbol) · alerte de prix", body: body,
-             instrumentID: alert.instrument.id, timeframe: nil, identifier: alert.id.uuidString)
+             instrumentID: alert.instrument.id, timeframe: nil, identifier: alert.id.uuidString, relayed: relayed)
     }
 
     func send(_ alert: TrendAlert, band: Double, price: Double) {
@@ -62,8 +65,11 @@ final class AlertNotifier: NSObject, UNUserNotificationCenterDelegate {
         return "le \(date.formatted(.dateTime.day().month(.abbreviated))) à \(time)"
     }
 
-    /// Posts a notification that opens the chart of `instrumentID` when tapped.
-    func post(title: String, body: String, instrumentID: String, timeframe: Timeframe?, identifier: String) {
+    /// Posts a notification that opens the chart of `instrumentID` when tapped, and relays it to
+    /// the iPhone through ntfy from the Mac (see NtfyRelay).
+    func post(title: String, body: String, instrumentID: String, timeframe: Timeframe?, identifier: String,
+              relayed: Bool = true) {
+        if relayed { relay?.relay(title: title, body: body, instrumentID: instrumentID, timeframe: timeframe?.label) }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

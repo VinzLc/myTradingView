@@ -136,10 +136,21 @@ final class AlertCenter {
         alerts.removeAll { !$0.isActive }
     }
 
-    /// Re-reads the saved alerts (after an iCloud update, for instance).
+    /// Re-reads the saved alerts (after an iCloud update, for instance). An alert another device
+    /// fired in the last few minutes is notified here too, unless the iPhone gets it through ntfy:
+    /// that device saw the price first, and its notification may not reach this one.
     func reload() {
         guard let saved = Persistence.load([PriceAlert].self, forKey: Self.storageKey), saved != alerts else { return }
+        let wereActive = Set(alerts.filter(\.isActive).map(\.id))
         alerts = saved
+        #if os(iOS)
+        if notifier.relay?.isEnabled == true { return }
+        #endif
+        let recent = Date().addingTimeInterval(-15 * 60)
+        for alert in saved where wereActive.contains(alert.id) {
+            guard let triggeredAt = alert.triggeredAt, triggeredAt > recent else { continue }
+            notifier.send(alert, price: alert.triggeredPrice ?? alert.price, crossedAt: triggeredAt, relayed: false)
+        }
     }
 
     // MARK: Evaluation

@@ -10,6 +10,8 @@ struct MyTradingViewApp: App {
             RootView()
                 .environment(app)
                 .preferredColorScheme(app.appearance.colorScheme)
+                // mytradingview://chart?instrument=binance:SOLUSDT&timeframe=15m (ntfy notifications).
+                .onOpenURL { app.open($0) }
         }
         .commands { ChartCommands(app: app) }
         #if os(iOS)

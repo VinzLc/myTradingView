@@ -47,6 +47,8 @@ final class AppModel {
     let allocation: AllocationCenter
     /// The user's Solana wallet, read only.
     let wallet: WalletStore
+    /// The Mac's notifications pushed to the iPhone through ntfy.
+    let relay = NtfyRelay()
 
     /// Watchlist row selected in the sidebar.
     var selection: Instrument.ID? {
@@ -89,6 +91,7 @@ final class AppModel {
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "app.appearance") ?? "") ?? .dark
         compactColumn = .detail
         selection = (chart.instrument ?? watchlist.items.first)?.id
+        alerts.notifier.relay = relay
         alerts.notifier.onOpenInstrument = { [weak self] id, timeframe in
             self?.openInstrument(withID: id, timeframe: timeframe)
         }
@@ -129,6 +132,7 @@ final class AppModel {
             (AlertCenter.storageKey, { [weak self] in self?.alerts.reload() }),
             (AlertCenter.trendStorageKey, { [weak self] in self?.alerts.reloadTrendAlerts() }),
             (WalletStore.storageKey, { [weak self] in self?.wallet.reload() }),
+            (NtfyRelay.storageKey, { [weak self] in self?.relay.reload() }),
         ]
         for (key, reload) in synced {
             cloud.register(key, reload: reload)
@@ -229,6 +233,15 @@ final class AppModel {
         guard let known else { return }
         open(known)
         if let timeframe { chart.setTimeframe(timeframe) }
+    }
+
+    /// A link of the app (`mytradingview://chart?instrument=…&timeframe=…`, from an ntfy
+    /// notification): opens that chart.
+    func open(_ url: URL) {
+        guard url.scheme == "mytradingview", url.host == "chart",
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              let id = items.first(where: { $0.name == "instrument" })?.value else { return }
+        openInstrument(withID: id, timeframe: items.first { $0.name == "timeframe" }?.value.flatMap(Timeframe.init(label:)))
     }
 
     /// Trend zone alert form for the displayed symbol and timeframe, with the chart's Trend settings.

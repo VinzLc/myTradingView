@@ -9,6 +9,7 @@ struct SettingsView: View {
         @Bindable var chart = app.chart
         Form {
             FolderSyncSection(sync: app.folderSync)
+            NtfySection(relay: app.relay)
             Section("Apparence") {
                 Picker("Thème", selection: $app.appearance) {
                     ForEach(Appearance.allCases) { appearance in
@@ -139,5 +140,87 @@ private struct FolderSyncSection: View {
 
     private static func relative(_ date: Date) -> String {
         date.formatted(.relative(presentation: .named))
+    }
+}
+
+/// The Mac's notifications on the iPhone through ntfy (see NtfyRelay): the topic to subscribe
+/// to in the ntfy app, the switch, a test.
+private struct NtfySection: View {
+    @Bindable var relay: NtfyRelay
+    @State private var isSendingTest = false
+
+    var body: some View {
+        Section {
+            #if os(macOS)
+            Toggle("Relayer les notifications vers l'iPhone", isOn: $relay.isEnabled)
+            #else
+            Toggle("Recevoir les alertes du Mac par ntfy", isOn: $relay.isEnabled)
+            #endif
+            LabeledContent("Sujet ntfy") {
+                HStack(spacing: 8) {
+                    Text(relay.topic)
+                        .font(.callout.monospaced())
+                        .textSelection(.enabled)
+                    Button {
+                        copy(relay.topic)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Copier le sujet")
+                }
+            }
+            #if os(macOS)
+            if relay.isEnabled {
+                Toggle("Empêcher la mise en veille du Mac", isOn: $relay.keepsMacAwake)
+            }
+            #endif
+            Button {
+                isSendingTest = true
+                Task {
+                    await relay.sendTest()
+                    isSendingTest = false
+                }
+            } label: {
+                HStack {
+                    Text("Envoyer une notification test")
+                    if isSendingTest { ProgressView().controlSize(.small) }
+                }
+            }
+            .disabled(isSendingTest)
+            if let delivery = relay.lastDelivery {
+                if let error = delivery.error {
+                    Label("Échec à \(delivery.date.formatted(date: .omitted, time: .shortened)) : \(error)",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                } else {
+                    Label("Envoyée à ntfy à \(delivery.date.formatted(date: .omitted, time: .standard))",
+                          systemImage: "checkmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
+            }
+            Button("Changer de sujet", systemImage: "arrow.triangle.2.circlepath", role: .destructive) {
+                relay.renewTopic()
+            }
+        } header: {
+            Text("Notifications sur l'iPhone (ntfy)")
+        } footer: {
+            Text("""
+            iOS ne laisse pas l'app surveiller les prix en arrière-plan : c'est le Mac, qui surveille tant qu'il est allumé et éveillé, qui envoie chaque alerte (prix, zones Trend, signaux, liquidation) à ntfy, gratuit et sans compte. \
+            1. Installe l'app ntfy sur l'iPhone (App Store). 2. Dans ntfy, ＋ : colle le sujet ci-dessus, serveur ntfy.sh, et autorise ses notifications. 3. Active le relais (le réglage et le sujet passent par la synchro). \
+            Toucher la notification ouvre le graphique. Le texte des alertes transite par ntfy.sh, lisible seulement avec ce sujet : garde-le pour toi. Capot fermé, le Mac dort (sauf branché à un écran) et ne surveille plus ; à son réveil, les niveaux touchés entre-temps sont signalés.
+            """)
+        }
+    }
+
+    private func copy(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
     }
 }

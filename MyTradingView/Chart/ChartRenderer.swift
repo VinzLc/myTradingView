@@ -633,9 +633,10 @@ struct ChartRenderer {
             var count = 0
             for cluster in side where count < 2 {
                 let y = input.geometry.y(forPrice: cluster.price)
+                let color = cluster.side == .long ? LiquidityLayer.longColor : LiquidityLayer.shortColor
                 let label = context.resolve(Text("\(input.priceFormat.coarse(cluster.price)) · \(PriceFormat.abbreviated(cluster.notional))$")
-                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(Color.white))
+                    .font(.system(size: 10, weight: .bold).monospacedDigit())
+                    .foregroundStyle(color))
                 let size = label.measure(in: CGSize(width: 300, height: 40))
                 let rect = CGRect(x: layout.plotWidth - size.width - 14, y: y - size.height / 2 - 2,
                                   width: size.width + 10, height: size.height + 4)
@@ -643,8 +644,7 @@ struct ChartRenderer {
                       !drawn.contains(where: { $0.insetBy(dx: 0, dy: -1).intersects(rect) }) else { continue }
                 drawn.append(rect)
                 count += 1
-                let color = cluster.side == .long ? LiquidityLayer.longColor : LiquidityLayer.shortColor
-                context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(color.opacity(0.85)))
+                seeThroughTag(&context, rect: rect, color: color)
                 context.draw(label, at: CGPoint(x: rect.midX, y: y), anchor: .center)
             }
         }
@@ -901,16 +901,26 @@ struct ChartRenderer {
     private func drawOpenResult(_ context: inout GraphicsContext) -> CGRect? {
         guard let result = input.openResult, let price = input.lastPrice else { return nil }
         let text = "PnL \(signedMoney(result.pnl)) (\(PlanText.share(result.returnOnDeposit)))"
-        let resolved = context.resolve(Text(text).font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(Color.white))
+        let color = Color(hex: result.pnl >= 0 ? TradeLevel.openLong.colorHex : TradeLevel.liquidation.colorHex)
+        let resolved = context.resolve(Text(text).font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(color))
         let size = resolved.measure(in: CGSize(width: layout.plotWidth, height: 40))
         let width = size.width + 10
         let height = size.height + 4
         let y = min(max(input.geometry.y(forPrice: price), layout.main.minY + height / 2 + 2), layout.main.maxY - height / 2 - 2)
         let rect = CGRect(x: max(4, layout.plotWidth - width - 4), y: y - height / 2, width: width, height: height)
-        let color = Color(hex: result.pnl >= 0 ? TradeLevel.openLong.colorHex : TradeLevel.liquidation.colorHex)
-        context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(color))
+        seeThroughTag(&context, rect: rect, color: color)
         context.draw(resolved, at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
         return rect
+    }
+
+    /// Background of the labels on the right of the chart (PnL, liquidation clusters): a tint
+    /// and an outline of their color, the bars and lines behind them showing through (a light
+    /// veil of the background keeps the text legible over them).
+    private func seeThroughTag(_ context: inout GraphicsContext, rect: CGRect, color: Color) {
+        let shape = Path(roundedRect: rect, cornerRadius: 4)
+        context.fill(shape, with: .color(theme.background.opacity(0.3)))
+        context.fill(shape, with: .color(color.opacity(0.12)))
+        context.stroke(shape, with: .color(color.opacity(0.7)), lineWidth: 1)
     }
 
     /// Label on a level: above it on the left if that spot is free, else the spot (right, below,
@@ -935,7 +945,8 @@ struct ChartRenderer {
             }
         }
         let rect = candidates.min { hidden($0) < hidden($1) } ?? candidates[0]
-        context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(theme.background.opacity(0.75)))
+        // Light enough for the chart to show through, dark enough for the text to stay legible.
+        context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(theme.background.opacity(0.45)))
         context.draw(resolved, at: CGPoint(x: rect.minX + 4, y: rect.midY), anchor: .leading)
         return rect
     }

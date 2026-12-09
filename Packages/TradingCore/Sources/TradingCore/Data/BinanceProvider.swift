@@ -220,6 +220,11 @@ public struct BinanceProvider: MarketDataProvider {
         }
     }
 
+    /// Pairs traded on Binance (cached for a day).
+    func catalogEntries() async throws -> [BinanceCatalog.Entry] {
+        try await catalog.entries(provider: self)
+    }
+
     static func quoteRank(_ quote: String) -> Int {
         ["USDT", "USDC", "FDUSD", "EUR", "BTC", "ETH", "BNB"].firstIndex(of: quote) ?? 99
     }

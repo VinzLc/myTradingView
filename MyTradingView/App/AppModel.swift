@@ -99,10 +99,10 @@ final class AppModel {
         // Real Jupiter positions on their chart, and the last one closed.
         chart.livePositionSource = { [weak self] instrument in self?.wallet.positions(on: instrument) ?? [] }
         chart.lastClosedSource = { [weak self] instrument in self?.wallet.lastClosed(on: instrument) }
-        // The displayed stock's quote, for its pre- / post-market price in the legend.
+        // The displayed stock's (or pair's) quote, for its pre- / post-market price in the legend.
         chart.quoteSource = { [weak self] instrument in self?.quotes.quotes[instrument.id] }
         chart.onShowInstrument = { [weak self] instrument in
-            self?.quotes.subscribe("chart", to: instrument.source == .yahoo ? [instrument] : [])
+            self?.quotes.subscribe("chart", to: instrument.usesYahoo ? [instrument] : [])
         }
         // Price alerts selected and dragged on the chart.
         chart.alertSource = { [weak self] in

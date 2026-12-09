@@ -99,7 +99,7 @@ struct TimeframesView: View {
         guard let plan = chart.plan(for: candidate), let instrument = chart.instrument else {
             return "Ex. 12 minutes, 184 minutes, 15 jours…"
         }
-        let source = instrument.source.displayName
+        let source = instrument.sourcesDisplayName
         if plan.isNative {
             return "\(candidate.longLabel) : unité fournie directement par \(source)."
         }
@@ -107,7 +107,7 @@ struct TimeframesView: View {
         if plan.target.isIntraday {
             text += " Les bougies repartent de l'ouverture de chaque séance."
         }
-        if instrument.source == .yahoo, plan.base.isIntraday {
+        if instrument.usesYahoo, plan.base.isIntraday {
             text += " Historique limité par Yahoo (\(plan.base == .m1 ? "≈ 30 jours" : plan.base == .h1 ? "≈ 2 ans" : "≈ 60 jours"))."
         }
         return text

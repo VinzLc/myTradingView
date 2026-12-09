@@ -293,6 +293,12 @@ final class ChartModel {
 
     // MARK: Derived state
 
+    /// A pair (BTC/SOL, TSLA/SPCX): its bars only tell the ratio at their open and close.
+    var isRatio: Bool { instrument?.source == .ratio }
+
+    /// The style drawn: a pair is always a line, whatever the style chosen for the others.
+    var displayedStyle: ChartStyle { isRatio ? .line : style }
+
     var plotWidth: CGFloat { max(0, viewSize.width - priceAxisWidth) }
     var overlayIndicators: [IndicatorConfig] { indicators.filter { $0.kind.isOverlay } }
     var visiblePaneIndicators: [IndicatorConfig] { indicators.filter { !$0.kind.isOverlay && $0.isVisible } }
@@ -358,7 +364,7 @@ final class ChartModel {
         return ChartRenderInput(
             candles: candles,
             weights: weights,
-            style: style,
+            style: displayedStyle,
             viewport: viewport,
             layout: layout,
             overlays: overlays,
@@ -465,7 +471,7 @@ final class ChartModel {
 
     /// How the displayed symbol's source builds a timeframe (native or merged from smaller bars).
     func plan(for timeframe: Timeframe) -> TimeframePlan? {
-        instrument.map { providers.provider(for: $0.source).plan(for: timeframe) }
+        instrument.map { providers.provider(for: $0.source).plan(for: timeframe, symbol: $0.symbol) }
     }
 
     /// Bars wanted on the first load, and per history page.
@@ -501,7 +507,7 @@ final class ChartModel {
         }
         phase = .loading
         let provider = providers.provider(for: instrument.source)
-        let plan = provider.plan(for: timeframe)
+        let plan = provider.plan(for: timeframe, symbol: instrument.symbol)
         self.plan = plan
         let count = min(Self.initialBars * plan.factor, Self.maxBaseBarsPerLoad)
         loadTask = Task {
@@ -661,7 +667,7 @@ final class ChartModel {
     // MARK: Derived data
 
     private func rebuild(timesChanged: Bool) {
-        candles = style == .heikinAshi ? CandleProcessing.heikinAshi(rawCandles) : rawCandles
+        candles = displayedStyle == .heikinAshi ? CandleProcessing.heikinAshi(rawCandles) : rawCandles
         if timesChanged || candleTimes.count != candles.count {
             candleTimes = candles.map(\.time)
         }

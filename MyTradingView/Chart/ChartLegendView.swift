@@ -61,9 +61,9 @@ struct ChartLegendView: View {
                             .foregroundStyle(theme.secondaryText)
                         if model.phase == .ready {
                             Circle()
-                                .fill(instrument.source.isRealtime ? theme.up : Color.orange)
+                                .fill(instrument.isRealtime ? theme.up : Color.orange)
                                 .frame(width: 6, height: 6)
-                                .help(instrument.source.isRealtime ? "Temps réel" : "Actualisé périodiquement")
+                                .help(instrument.isRealtime ? "Temps réel" : "Actualisé périodiquement")
                         }
                     }
                     .allowsHitTesting(false)

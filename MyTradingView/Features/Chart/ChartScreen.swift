@@ -159,12 +159,16 @@ struct ChartToolbar: View {
             separator
 
             Menu {
+                if chart.isRatio {
+                    Text("Une paire s'affiche en ligne")
+                }
                 Picker("Type de graphique", selection: $chart.style) {
                     ForEach(ChartStyle.allCases) { style in
                         Label(style.title, systemImage: style.systemImage).tag(style)
                     }
                 }
                 .pickerStyle(.inline)
+                .disabled(chart.isRatio)
                 Divider()
                 Toggle("Volume", isOn: $chart.showVolume)
                 Toggle("Compte à rebours de la bougie", isOn: $chart.showCountdown)
@@ -179,7 +183,7 @@ struct ChartToolbar: View {
                     }
                 }
             } label: {
-                Image(systemName: chart.style.systemImage)
+                Image(systemName: chart.displayedStyle.systemImage)
                     .font(.system(size: 14))
                     .frame(width: 32, height: 30)
                     .contentShape(Rectangle())

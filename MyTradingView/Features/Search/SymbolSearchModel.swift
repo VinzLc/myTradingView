@@ -2,7 +2,8 @@ import Foundation
 import Observation
 import TradingCore
 
-/// Debounced search across Binance (crypto) and Yahoo Finance (everything else).
+/// Debounced search across Binance (crypto) and Yahoo Finance (everything else), and of the
+/// pairs a query names ("BTC/SOL", "TSLA:SPCX", "BTCSOL").
 @MainActor
 @Observable
 final class SymbolSearchModel {
@@ -26,6 +27,7 @@ final class SymbolSearchModel {
     var scope: Scope = .all
     private(set) var cryptoResults: [Instrument] = []
     private(set) var marketResults: [Instrument] = []
+    private(set) var pairResults: [Instrument] = []
     private(set) var isSearching = false
     private(set) var errorMessage: String?
 
@@ -46,6 +48,7 @@ final class SymbolSearchModel {
         guard !query.isEmpty else {
             cryptoResults = []
             marketResults = []
+            pairResults = []
             isSearching = false
             errorMessage = nil
             return
@@ -57,11 +60,13 @@ final class SymbolSearchModel {
             guard !Task.isCancelled else { return }
             async let crypto = Self.attempt { try await providers.binance.search(query) }
             async let markets = Self.attempt { try await providers.yahoo.search(query) }
-            let (cryptoOutcome, marketOutcome) = await (crypto, markets)
+            async let pairs = providers.ratio.searchPairs(query)
+            let (cryptoOutcome, marketOutcome, pairOutcome) = await (crypto, markets, pairs)
             guard !Task.isCancelled else { return }
             cryptoResults = cryptoOutcome.results
             marketResults = marketOutcome.results
-            let bothEmpty = cryptoOutcome.results.isEmpty && marketOutcome.results.isEmpty
+            pairResults = pairOutcome
+            let bothEmpty = cryptoOutcome.results.isEmpty && marketOutcome.results.isEmpty && pairOutcome.isEmpty
             errorMessage = bothEmpty ? (cryptoOutcome.error ?? marketOutcome.error) : nil
             isSearching = false
         }

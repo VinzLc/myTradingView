@@ -12,7 +12,7 @@ struct SymbolSearchView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Symbole ou nom : BTC, AAPL, CAC 40, LVMH…", text: $search.query)
+                    TextField("Symbole, nom ou paire : BTC, AAPL, CAC 40, BTC/SOL…", text: $search.query)
                         .textFieldStyle(.plain)
                         .focused($isFieldFocused)
                         .autocorrectionDisabled()
@@ -54,6 +54,12 @@ struct SymbolSearchView: View {
                     } else {
                         // In "Tout", keep both sections visible; dedicated scopes show everything.
                         let limit = search.scope == .all ? 8 : Int.max
+                        let pairs = filtered(search.pairResults, scope: search.scope)
+                        if !pairs.isEmpty {
+                            Section("Paire · ratio des deux prix, en ligne") {
+                                ForEach(pairs) { row($0) }
+                            }
+                        }
                         if search.scope != .markets, !search.cryptoResults.isEmpty {
                             Section("Crypto · Binance") {
                                 ForEach(search.cryptoResults.prefix(limit)) { row($0) }
@@ -88,6 +94,7 @@ struct SymbolSearchView: View {
     private func emptyState(_ search: SymbolSearchModel) -> some View {
         let hasResults = (search.scope != .markets && !search.cryptoResults.isEmpty)
             || (search.scope != .crypto && !search.marketResults.isEmpty)
+            || !filtered(search.pairResults, scope: search.scope).isEmpty
         if !search.trimmedQuery.isEmpty, !search.isSearching, !hasResults {
             if let error = search.errorMessage {
                 ContentUnavailableView("Recherche impossible", systemImage: "wifi.exclamationmark", description: Text(error))
@@ -98,10 +105,14 @@ struct SymbolSearchView: View {
     }
 
     private func filtered(_ instruments: [Instrument], scope: SymbolSearchModel.Scope) -> [Instrument] {
-        switch scope {
+        // A pair counts as crypto when both its sides are.
+        let isCrypto = { (instrument: Instrument) in
+            instrument.assetClass == .crypto || (instrument.source == .ratio && !instrument.usesYahoo)
+        }
+        return switch scope {
         case .all: instruments
-        case .crypto: instruments.filter { $0.assetClass == .crypto }
-        case .markets: instruments.filter { $0.assetClass != .crypto }
+        case .crypto: instruments.filter(isCrypto)
+        case .markets: instruments.filter { !isCrypto($0) }
         }
     }
 

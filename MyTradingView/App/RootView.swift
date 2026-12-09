@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Adaptive layout:
 /// - Mac, iPad, unfolded iPhone Duo (regular width): watchlist sidebar + chart side by side.
-/// - iPhone, folded iPhone Duo (compact width): a stack — chart first, watchlist behind "back".
+/// - iPhone, folded iPhone Duo (compact width): a stack — chart first, watchlist behind "back",
+///   each over the whole screen.
 /// Folding / unfolding switches between the two without losing state.
 struct RootView: View {
     @Environment(AppModel.self) private var app
@@ -29,8 +30,9 @@ struct RootView: View {
         }
         .environment(\.isCompactLayout, isCompact)
         #if os(iOS)
-        // Full-screen chart on narrow screens (see ChartScreen).
-        .statusBarHidden(isCompact && app.compactColumn == .detail)
+        // Narrow screens: the chart and the watchlist each take the whole screen (see ChartScreen
+        // and WatchlistView).
+        .statusBarHidden(isCompact)
         #endif
         .sheet(isPresented: $app.isSearchPresented) {
             SymbolSearchView()

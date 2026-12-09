@@ -8,6 +8,9 @@ public protocol MarketDataProvider: Sendable {
     /// Intervals served natively. Other timeframes are built from them (see `TimeframePlan`).
     var nativeIntervals: [Timeframe] { get }
 
+    /// Intervals served natively for this symbol (a pair: those both its legs serve).
+    func nativeIntervals(for symbol: String) -> [Timeframe]
+
     /// Most recent candles at a native interval — about `count` of them when the source has them.
     func candles(symbol: String, interval: Timeframe, count: Int) async throws -> CandleSeries
 
@@ -26,9 +29,16 @@ public protocol MarketDataProvider: Sendable {
 }
 
 public extension MarketDataProvider {
-    /// How this source serves a (possibly custom) timeframe.
+    func nativeIntervals(for symbol: String) -> [Timeframe] { nativeIntervals }
+
+    /// How this source serves a (possibly custom) timeframe, whatever the symbol.
     func plan(for timeframe: Timeframe) -> TimeframePlan {
         TimeframePlan(target: timeframe, native: nativeIntervals)
+    }
+
+    /// How this source serves a (possibly custom) timeframe of a symbol.
+    func plan(for timeframe: Timeframe, symbol: String) -> TimeframePlan {
+        TimeframePlan(target: timeframe, native: nativeIntervals(for: symbol))
     }
 }
 
@@ -36,12 +46,15 @@ public extension MarketDataProvider {
 public struct ProviderRegistry: Sendable {
     public let binance: BinanceProvider
     public let yahoo: YahooFinanceProvider
+    /// Pairs (BTC/SOL, TSLA/SPCX), from the two others.
+    public let ratio: RatioProvider
     /// Perpetual futures data (open interest, liquidations) for crypto.
     public let futures: BinanceFuturesProvider
 
     public init(session: URLSession = .shared) {
         binance = BinanceProvider(session: session)
         yahoo = YahooFinanceProvider(session: session)
+        ratio = RatioProvider(binance: binance, yahoo: yahoo)
         futures = BinanceFuturesProvider(session: session)
     }
 
@@ -49,6 +62,7 @@ public struct ProviderRegistry: Sendable {
         switch source {
         case .binance: binance
         case .yahoo: yahoo
+        case .ratio: ratio
         }
     }
 }

@@ -22,7 +22,7 @@ final class CandleFeed {
         self.instrument = instrument
         self.timeframe = timeframe
         self.provider = provider
-        plan = provider.plan(for: timeframe)
+        plan = provider.plan(for: timeframe, symbol: instrument.symbol)
         baseCount = min(bars * plan.factor, 60_000)
     }
 
